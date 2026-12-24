@@ -23,7 +23,7 @@
 
 ### 这是什么
 
-一个运行在 **Muse Space** 里的 AI 团队办公室：精致等距 3D 微缩场景，人物会自己走动。没任务时散步、跑步机/拉伸/哑铃运动、看书、喝咖啡；一派单，董事长指着人发话，成员走回工位办公。
+一个运行在 **Muse Space** 里的 AI 团队办公室：按建模图重建的两层办公楼（一楼大、二楼一半俯瞰大厅），骨骼动画人物会自己走动。没任务时散步、运动、看书、喝咖啡；一派单，董事长指着人发话，成员走回工位办公。
 
 ### 组织架构
 
@@ -42,7 +42,10 @@
 - 👉 **指人派单**：董事长指着谁、气泡发话，成员走过去接单
 - 📋 **真实派单**：直派 / 经总经理转派两种模式；排队 → 执行 → 完成/失败状态实时回写，失败可重试，结果带证据
 - 🚫 **不造假**：状态不能手动假装完成，通道不通就明确报失败
-- 🌗 **昼夜模式**、全景/跟随视角、实况 ticker、派活筛选与结果展示
+- 🏢 **两层办公楼**：2F 董事长办公室、会议室、屋顶露台、楼梯间；1F 开放办公区、财务室、卫生间、杂物间、茶水间、前台接待，多扇门可点开关
+- 🐟 **鱼鱼小队 + 墨镜大熊**：全部可点对话下指令（气泡/粒子/涟漪/音效反馈），可传话给总经理
+- 🪜 **召唤上楼**：点 Muse 或「召唤 Muse 上楼听令」，他走楼梯上二楼站到董事长面前等指令
+- 🌗 **自动暗黑**：入夜或系统暗色自动切换并亮起办公室灯光，也可手动切换；全景/跟随视角、实况 ticker、派活筛选与结果展示
 
 ### 教程
 
@@ -62,7 +65,7 @@
 
 ### What is this
 
-An AI team office that lives in a **Muse Space**: a polished isometric 3D diorama where characters walk around on their own. Idle members stroll, work out, read, or grab coffee; dispatch a task and the chairman points, a speech bubble pops, and the member walks back to their desk.
+An AI team office that lives in a **Muse Space**: a two-storey office building (big ground floor, half-size upper floor overlooking the hall) with skeletal-animated characters. Idle members stroll, work out, read, or grab coffee; dispatch a task and the chairman points, a speech bubble pops, and the member walks back to their desk.
 
 ### Org chart
 
