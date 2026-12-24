@@ -3,14 +3,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
 import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
 import {
-  BedDouble, Brain, Briefcase, Building2, Check, ClipboardList, Coffee, Copy,
+  BedDouble, Brain, Building2, Check, ClipboardList, Coffee, Copy,
   Crown, Footprints, Loader2, MessageSquare, Moon, Pencil, Pin, RotateCcw, Send,
-  Sun, Trash2, TriangleAlert, Trophy, Users, X, Zap,
+  Sun, SunMoon, Trash2, TriangleAlert, Trophy, Users, X, Zap,
 } from "lucide-react";
 import type { Actions } from "../../server/src/actions";
 import { api, type ApiResponse } from "./api";
-import { Office3D, type MemberStatus, type SceneTheme } from "./Office3D";
-import chairmanImg from "./assets/chairman.webp";
+import { BEAR_INFO, FISH_CREW, Office3D, type MemberStatus, type SceneTheme, type TapTarget } from "./Office3D";
 
 const FIELDS = actionFields<typeof Actions>();
 
@@ -66,7 +65,7 @@ function ViaToggle({ via, setVia, memberName }: {
         aria-pressed={via === "direct"}
         onClick={() => setVia("direct")}
         className={`rounded-2xl px-3 py-2.5 text-left text-sm font-bold transition ${
-          via === "direct" ? "bg-[#14213d] text-white shadow" : "bg-[var(--soft)] text-[var(--dim)]"
+          via === "direct" ? "bg-[#24473a] text-white shadow" : "bg-[var(--soft)] text-[var(--dim)]"
         }`}
       >
         董事长直派
@@ -91,6 +90,199 @@ function ViaToggle({ via, setVia, memberName }: {
   );
 }
 
+function FishAvatar({ specKey }: { specKey: string }) {
+  const spec = FISH_CREW.find((f) => f.key === specKey) ?? FISH_CREW[0]!;
+  return (
+    <svg width="52" height="52" viewBox="0 0 64 64" role="img" aria-label={`${spec.name} 头像`} className="shrink-0">
+      <rect x="14" y="4" width="36" height="56" rx="18" fill={spec.body} />
+      <path d="M14 42h36v6a18 12 0 0 1-36 0z" fill={spec.shirt} />
+      <circle cx="25" cy="24" r="6.5" fill="#fff" />
+      <circle cx="39" cy="24" r="6.5" fill="#fff" />
+      <path d="M18.5 24a6.5 6.5 0 0 1 13 0z" fill={spec.lid} />
+      <path d="M32.5 24a6.5 6.5 0 0 1 13 0z" fill={spec.lid} />
+      <circle cx="26.5" cy="26" r="2.4" fill="#14181d" />
+      <circle cx="40.5" cy="26" r="2.4" fill="#14181d" />
+      <ellipse cx="32" cy="37" rx="8.5" ry="4.2" fill={spec.lip} />
+      <line x1="25" y1="37" x2="39" y2="37" stroke="#3a2a22" strokeWidth="1.6" />
+    </svg>
+  );
+}
+
+function BearAvatar() {
+  return (
+    <svg width="52" height="52" viewBox="0 0 64 64" role="img" aria-label="熊哥头像" className="shrink-0">
+      <circle cx="16" cy="15" r="8" fill="#5b3a24" />
+      <circle cx="48" cy="15" r="8" fill="#5b3a24" />
+      <circle cx="16" cy="15" r="4" fill="#d9b48c" />
+      <circle cx="48" cy="15" r="4" fill="#d9b48c" />
+      <circle cx="32" cy="34" r="24" fill="#5b3a24" />
+      <ellipse cx="32" cy="44" rx="11" ry="8" fill="#d9b48c" />
+      <ellipse cx="32" cy="40" rx="4.6" ry="3.2" fill="#191210" />
+      <rect x="10" y="22" width="19" height="12" rx="5" fill="#0a0c10" />
+      <rect x="35" y="22" width="19" height="12" rx="5" fill="#0a0c10" />
+      <rect x="28" y="25" width="8" height="3.4" fill="#0a0c10" />
+      <line x1="16" y1="33" x2="20" y2="24" stroke="#f0cf82" strokeWidth="2.4" />
+      <line x1="41" y1="33" x2="45" y2="24" stroke="#f0cf82" strokeWidth="2.4" />
+    </svg>
+  );
+}
+
+const MEMBER_QUICK: Record<string, string[]> = {
+  muse: ["查一下全员状态并汇报", "拆一下本周任务并分派验收", "复盘最近失败的派单"],
+  xiaohong: ["查 Surge 三端状态并报延迟", "巡检 Mac 四大金刚状态"],
+  xiaohei: ["深挖一个复杂问题根因", "把最近的异常逐层排查"],
+  codex: ["改一个仓库问题并跑测试", "审查最近的代码改动"],
+  minis: ["手机端查一下心跳状态", "同步主控端最新情况"],
+};
+
+function DialogueSheet({
+  dialogue, members, dispatching, onClose, onSend,
+}: {
+  dialogue: TapTarget & { nonce: number };
+  members: Member[];
+  dispatching: boolean;
+  onClose: () => void;
+  onSend: (memberKey: string, task: string, via: Via, notice?: string) => void;
+}) {
+  const [task, setTask] = useState("");
+  const [via, setVia] = useState<Via>("direct");
+  const [pick, setPick] = useState("muse");
+  const [error, setError] = useState("");
+  const member = members.find((m) => m.key === dialogue.key);
+  const fish = FISH_CREW.find((f) => f.key === dialogue.key);
+  const title = dialogue.kind === "member" ? (member?.title ?? "")
+    : dialogue.kind === "chairman" ? "二楼董事长办公室 · 发号施令"
+    : dialogue.kind === "fish" ? (fish?.title ?? "鱼鱼小队")
+    : BEAR_INFO.title;
+  const accent = dialogue.kind === "member" ? (member?.color ?? "#2f5245")
+    : dialogue.kind === "chairman" ? "#c9a355"
+    : dialogue.kind === "fish" ? (fish?.body ?? "#f5c518")
+    : "#e3b83c";
+  const quick = dialogue.kind === "member" ? (MEMBER_QUICK[dialogue.key] ?? [])
+    : dialogue.kind === "chairman" ? ["查一下全员状态并汇报", "安排本周任务并验收", "复盘最近失败的派单"]
+    : dialogue.kind === "fish" ? ["提醒大家喝水休息", "巡逻一圈汇报办公室状态", "喊大家集合开晨会"]
+    : ["巡逻办公室汇报安全", "盯着茶水间别断咖啡", "护送 Muse 上楼见董事长"];
+  const targetKey = dialogue.kind === "member" ? dialogue.key
+    : dialogue.kind === "chairman" ? pick : "muse";
+  const targetName = members.find((m) => m.key === targetKey)?.name ?? "";
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!task.trim()) {
+      setError("先写指令内容再下达");
+      return;
+    }
+    if (dialogue.kind === "fish" || dialogue.kind === "bear") {
+      onSend("muse", `【${dialogue.name}传话】${task.trim()}`, "direct",
+        `${dialogue.name} 已传话给 Muse 总经理，真实下发执行`);
+    } else {
+      onSend(targetKey, task.trim(), targetKey === "muse" ? "direct" : via);
+    }
+    onClose();
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-label={`与${dialogue.name}对话下指令`}
+      className="fixed inset-x-3 bottom-24 z-30 mx-auto max-w-xl rounded-[1.6rem] border-2 bg-[var(--surface)] p-4 shadow-2xl"
+      style={{ borderColor: accent }}
+    >
+      <div className="flex items-start gap-3">
+        {dialogue.kind === "fish" ? <FishAvatar specKey={dialogue.key} />
+          : dialogue.kind === "bear" ? <BearAvatar />
+          : dialogue.kind === "chairman" ? (
+            <span className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full bg-[#24473a] text-[#f0cf82]">
+              <Crown size={26} aria-hidden />
+            </span>
+          ) : member ? <Avatar member={member} size={52} /> : null}
+        <div className="min-w-0 flex-1">
+          <h2 className="text-lg font-black leading-tight">{dialogue.name}</h2>
+          <p className="text-xs text-[var(--dim)]">{title}</p>
+          <p className="mt-1.5 rounded-2xl rounded-tl-md bg-[var(--soft)] px-3 py-2 text-sm leading-relaxed">
+            {dialogue.line}
+          </p>
+        </div>
+        <button
+          type="button"
+          aria-label="关闭对话"
+          onClick={onClose}
+          className="shrink-0 rounded-full bg-[var(--soft)] p-2 text-[var(--dim)]"
+        >
+          <X size={17} aria-hidden />
+        </button>
+      </div>
+
+      <div className="mt-3 flex flex-wrap gap-1.5" aria-label="快捷指令">
+        {quick.map((text) => (
+          <button
+            key={text}
+            type="button"
+            onClick={() => setTask(text)}
+            className="rounded-full bg-[var(--soft)] px-3 py-1.5 text-xs font-semibold text-[var(--text)] transition hover:opacity-80"
+          >
+            {text}
+          </button>
+        ))}
+      </div>
+
+      {dialogue.kind === "chairman" && (
+        <div className="mt-3">
+          <p className="text-sm font-bold">董事长指派给谁</p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="选择被指派成员">
+            {members.map((m) => (
+              <button
+                key={m.key}
+                type="button"
+                aria-pressed={pick === m.key}
+                onClick={() => setPick(m.key)}
+                className={`flex items-center gap-1.5 rounded-full border-2 py-1 pl-1 pr-2.5 text-sm font-bold transition ${
+                  pick === m.key ? "bg-[var(--surface)]" : "border-transparent bg-[var(--soft)] opacity-75"
+                }`}
+                style={pick === m.key ? { borderColor: m.color } : undefined}
+              >
+                <Avatar member={m} size={22} />
+                {m.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <form onSubmit={submit} className="mt-3">
+        <label htmlFor="dialogue-task" className="text-sm font-bold">
+          {dialogue.kind === "fish" || dialogue.kind === "bear"
+            ? `让${dialogue.name}传话给 Muse 总经理`
+            : `下指令给 ${targetName}`}
+        </label>
+        <div className="mt-1.5 flex gap-2">
+          <input
+            id="dialogue-task"
+            aria-label="指令内容"
+            value={task}
+            {...FIELDS.addDispatch.task}
+            onChange={(e) => setTask(e.target.value)}
+            placeholder="写下指令，真实下发执行…"
+            className="min-w-0 flex-1 rounded-2xl border border-[var(--border)] bg-[var(--soft)] px-3.5 py-3 text-base text-[var(--text)] outline-none focus:border-[var(--dim)]"
+          />
+          <button
+            type="submit"
+            disabled={dispatching}
+            className="flex shrink-0 items-center gap-1.5 rounded-2xl bg-[#24473a] px-4 py-3 font-bold text-white shadow transition disabled:opacity-50"
+          >
+            {dispatching ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Send size={16} aria-hidden />}
+            下指令
+          </button>
+        </div>
+        {targetKey !== "muse" && dialogue.kind !== "fish" && dialogue.kind !== "bear" && (
+          <ViaToggle via={via} setVia={setVia} memberName={targetName} />
+        )}
+        {error && <p role="alert" className="mt-1 text-sm text-red-600">{error}</p>}
+      </form>
+    </div>
+  );
+}
+
 export function App() {
   const queryClient = useQueryClient();
   const state = useQuery({
@@ -104,10 +296,23 @@ export function App() {
   const [tab, setTab] = useState<Tab>("team");
   const [selectedKey, setSelectedKey] = useState("muse");
   const [viewMode, setViewMode] = useState<"panorama" | "patrol">("panorama");
-  const [sceneTheme, setSceneTheme] = useState<SceneTheme>(() =>
-    typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches
-      ? "night" : "day",
-  );
+  // 自动暗黑亮灯：入夜（18:00–07:00）或系统暗色时自动夜间、办公室亮灯；可手动切换
+  const [themeMode, setThemeMode] = useState<"auto" | SceneTheme>("auto");
+  const [clockTick, setClockTick] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockTick((n) => n + 1), 60000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const autoTheme: SceneTheme = (() => {
+    void clockTick;
+    const hour = new Date().getHours();
+    const systemDark = typeof window !== "undefined"
+      && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    return hour >= 18 || hour < 7 || systemDark ? "night" : "day";
+  })();
+  const sceneTheme: SceneTheme = themeMode === "auto" ? autoTheme : themeMode;
+  const [dialogue, setDialogue] = useState<(TapTarget & { nonce: number }) | null>(null);
+  const [summonNonce, setSummonNonce] = useState(0);
   const [activities, setActivities] = useState<Record<string, string>>({});
   const [dispatchEvent, setDispatchEvent] = useState<{
     key: string; task: string; via: Via; nonce: number;
@@ -136,16 +341,18 @@ export function App() {
     onSuccess: () => { invalidate(); showNotice("额度已保存"); }, onError,
   });
   const addDispatch = useMutation({
-    mutationFn: (args: { memberKey: string; task: string; via: Via }) => api.addDispatch(args),
+    mutationFn: (args: { memberKey: string; task: string; via: Via; notice?: string }) =>
+      api.addDispatch({ memberKey: args.memberKey, task: args.task, via: args.via }),
     onSuccess: (result, args) => {
       invalidate();
       setDispatchEvent({ key: args.memberKey, task: args.task, via: args.via, nonce: Date.now() });
       const name = state.data?.members.find((m) => m.key === args.memberKey)?.name ?? "";
       showNotice(
         result.ok
-          ? args.via === "manager"
-            ? `董事长发话：Muse 总经理安排 ${name}，已真实下发`
-            : `董事长指派 ${name}，已真实下发执行`
+          ? args.notice
+            ?? (args.via === "manager"
+              ? `董事长发话：Muse 总经理安排 ${name}，已真实下发`
+              : `董事长指派 ${name}，已真实下发执行`)
           : "派单下发失败，看派活记录里的原因",
       );
     },
@@ -223,55 +430,14 @@ export function App() {
 
         {data && selected && tab === "team" && (
           <>
-            {/* 组织架构：董事长 -> 总经理 -> 成员 */}
-            <section
-              aria-label="组织架构"
-              className="mt-3 flex items-center gap-2.5 overflow-hidden rounded-3xl bg-[#14213d] p-3 text-white shadow-md"
-            >
-              <img
-                src={chairmanImg}
-                alt="董事长 MuTu：墨镜西装帅气头像"
-                className="h-14 w-14 shrink-0 rounded-2xl object-cover object-top ring-2 ring-[#f5c542]"
-              />
-              <div className="shrink-0 leading-tight">
-                <p className="flex items-center gap-1 text-[11px] font-semibold tracking-wide text-[#f5c542]">
-                  <Crown size={12} aria-hidden /> 董事长
-                </p>
-                <p className="text-base font-black">MuTu</p>
-                <p className="text-[11px] text-white/65">老板椅喝茶 · 发号施令</p>
-              </div>
-              <span aria-hidden className="shrink-0 text-white/40">→</span>
-              <button
-                type="button"
-                onClick={() => setSelectedKey("muse")}
-                className="flex shrink-0 items-center gap-2 rounded-2xl bg-white/10 px-2.5 py-2 text-left transition hover:bg-white/15"
-              >
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#7c5cff] font-black">M</span>
-                <span className="leading-tight">
-                  <span className="flex items-center gap-1 text-[11px] font-semibold text-white/70">
-                    <Briefcase size={11} aria-hidden /> 总经理
-                  </span>
-                  <span className="block text-sm font-bold">Muse</span>
-                </span>
-              </button>
-              <span aria-hidden className="hidden shrink-0 text-white/40 sm:block">→</span>
-              <div className="hidden min-w-0 flex-1 leading-tight sm:block">
-                <p className="text-[11px] font-semibold text-white/70">团队成员</p>
-                <p className="truncate text-xs text-white/85">
-                  OpenClaw · DeepSeek Harness · Codex · Minis
-                </p>
-                <p className="text-[11px] text-white/55">可直派，也可经总经理往下派</p>
-              </div>
-            </section>
-
             {/* 3D 办公室舞台 */}
             <section
               aria-label="3D 办公室实况"
               className="relative mt-3 overflow-hidden rounded-[1.75rem] shadow-lg ring-1 ring-black/10"
               style={{
                 background: night
-                  ? "radial-gradient(120% 90% at 50% 0%, #1d2c52 0%, #0d1830 55%, #070d1d 100%)"
-                  : "radial-gradient(120% 90% at 50% 0%, #eaf6ff 0%, #d7ecf7 55%, #c4e2dc 100%)",
+                  ? "radial-gradient(120% 90% at 50% 0%, #1e3329 0%, #12211b 55%, #0a1511 100%)"
+                  : "radial-gradient(120% 90% at 50% 0%, #f7f2e6 0%, #efe7d6 55%, #e3dcc8 100%)",
               }}
             >
               <div className="h-[430px] sm:h-[510px]">
@@ -283,13 +449,15 @@ export function App() {
                   dispatchEvent={dispatchEvent}
                   onSelect={setSelectedKey}
                   onActivities={onActivities}
+                  onTapCharacter={(target) => setDialogue({ ...target, nonce: Date.now() })}
+                  summonEvent={summonNonce ? { nonce: summonNonce } : null}
                 />
               </div>
 
               <div className="absolute left-3 top-3 flex items-center gap-2 rounded-full bg-black/45 py-1.5 pl-3 pr-3.5 text-xs font-semibold text-white backdrop-blur">
                 <span className="live-dot h-2 w-2 rounded-full bg-emerald-400" aria-hidden />
                 办公室实况
-                <span className="font-normal text-white/75">
+                <span className="hidden font-normal text-white/75 sm:inline">
                   {stats.working} 执行 · {stats.leisure} 休闲
                 </span>
               </div>
@@ -297,12 +465,18 @@ export function App() {
               <div className="absolute right-3 top-3 flex items-center gap-2">
                 <button
                   type="button"
-                  aria-label={night ? "切换到日间模式" : "切换到夜间模式"}
+                  aria-label={
+                    themeMode === "auto"
+                      ? `自动亮灯中（当前${night ? "夜间亮灯" : "日间"}），点按切日间`
+                      : themeMode === "day" ? "日间模式，点按切夜间亮灯" : "夜间亮灯模式，点按回自动"
+                  }
                   aria-pressed={night}
-                  onClick={() => setSceneTheme(night ? "day" : "night")}
-                  className="flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-slate-700 shadow backdrop-blur transition hover:bg-white"
+                  onClick={() => setThemeMode(themeMode === "auto" ? "day" : themeMode === "day" ? "night" : "auto")}
+                  className="relative flex h-9 items-center gap-1 rounded-full bg-white/90 px-2.5 text-xs font-bold text-slate-700 shadow backdrop-blur transition hover:bg-white"
                 >
-                  {night ? <Sun size={17} /> : <Moon size={17} />}
+                  {themeMode === "auto" ? <SunMoon size={16} aria-hidden />
+                    : night ? <Moon size={16} aria-hidden /> : <Sun size={16} aria-hidden />}
+                  {themeMode === "auto" ? "自动" : night ? "亮灯" : "日间"}
                 </button>
                 <div className="flex overflow-hidden rounded-full bg-white/90 shadow backdrop-blur" role="group" aria-label="视角">
                   {([["panorama", "全景"], ["patrol", "跟随"]] as const).map(([mode, label]) => (
@@ -311,7 +485,7 @@ export function App() {
                       type="button"
                       aria-pressed={viewMode === mode}
                       className={`px-3.5 py-2 text-sm font-semibold transition ${
-                        viewMode === mode ? "bg-[#14213d] text-white" : "text-slate-600"
+                        viewMode === mode ? "bg-[#24473a] text-white" : "text-slate-600"
                       }`}
                       onClick={() => setViewMode(mode)}
                     >
@@ -326,9 +500,9 @@ export function App() {
                   {[0, 1].map((copy) => (
                     <span key={copy} aria-hidden={copy === 1} className="flex gap-8">
                       <span className="flex items-center gap-1.5">
-                        <span className="h-2 w-2 rounded-full bg-[#f5c542]" aria-hidden />
+                        <span className="h-2 w-2 rounded-full bg-[#c9a355]" aria-hidden />
                         <b>董事长 MuTu</b>
-                        <span className="text-white/75">老板椅喝茶巡场</span>
+                        <span className="text-white/75">二楼办公室喝茶 · 点 Muse 上楼听令</span>
                       </span>
                       {data.members.map((m) => (
                         <span key={m.key} className="flex items-center gap-1.5">
@@ -337,7 +511,17 @@ export function App() {
                           <span className="text-white/75">{activities[m.key] ?? STATUS_META[m.status].label}</span>
                         </span>
                       ))}
-                      <span className="text-white/60">拖动旋转 · 双指缩放 · 点成员选中</span>
+                      <span className="flex items-center gap-1.5">
+                        <span className="h-2 w-2 rounded-full bg-[#f5c518]" aria-hidden />
+                        <b>鱼鱼小队</b>
+                        <span className="text-white/75">一楼迎宾 · Happy EveryDay</span>
+                      </span>
+                      <span className="flex items-center gap-1.5">
+                        <span className="h-2 w-2 rounded-full bg-[#e3b83c]" aria-hidden />
+                        <b>熊哥</b>
+                        <span className="text-white/75">墨镜保镖巡逻中</span>
+                      </span>
+                      <span className="text-white/60">点人物/鱼鱼/熊哥对话下指令 · 点门开关 · 点地板熊哥跑过去 · 拖动旋转</span>
                     </span>
                   ))}
                 </div>
@@ -372,6 +556,55 @@ export function App() {
                   />
                 </button>
               ))}
+            </section>
+
+            <section aria-label="快捷对话" className="mt-2 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedKey("muse");
+                  setSummonNonce(Date.now());
+                  setDialogue({
+                    kind: "member", key: "muse", name: "Muse",
+                    line: "收到，我这就上楼到董事长面前听令。", nonce: Date.now(),
+                  });
+                }}
+                className="rounded-full bg-[#7c5cff] px-3.5 py-2 text-sm font-bold text-white shadow-sm transition hover:opacity-90"
+              >
+                召唤 Muse 上楼听令
+              </button>
+              <button
+                type="button"
+                onClick={() => setDialogue({
+                  kind: "chairman", key: "chairman", name: "董事长 MuTu",
+                  line: "嗯，我在二楼办公室喝茶。说吧，派给谁、干什么？", nonce: Date.now(),
+                })}
+                className="flex items-center gap-1.5 rounded-full bg-[#24473a] px-3.5 py-2 text-sm font-bold text-[#f0cf82] shadow-sm transition hover:opacity-90"
+              >
+                <Crown size={15} aria-hidden /> 董事长对话
+              </button>
+              <button
+                type="button"
+                onClick={() => setDialogue({
+                  kind: "fish", key: "fish-orange", name: "阿橙",
+                  line: "队长阿橙在此，鱼鱼小队全员到齐。董事长下指令，我立刻转达总经理。",
+                  nonce: Date.now(),
+                })}
+                className="rounded-full bg-[#f26a1b] px-3.5 py-2 text-sm font-bold text-white shadow-sm transition hover:opacity-90"
+              >
+                鱼鱼小队
+              </button>
+              <button
+                type="button"
+                onClick={() => setDialogue({
+                  kind: "bear", key: BEAR_INFO.key, name: BEAR_INFO.name,
+                  line: "吼——董事长，熊哥在此，谁敢捣乱？有指令尽管说。",
+                  nonce: Date.now(),
+                })}
+                className="rounded-full bg-[#1d2126] px-3.5 py-2 text-sm font-bold text-[#f0cf82] shadow-sm transition hover:opacity-90"
+              >
+                熊哥
+              </button>
             </section>
 
             <MemberPanel
@@ -468,10 +701,22 @@ export function App() {
         )}
       </main>
 
+      {dialogue && data && (
+        <DialogueSheet
+          key={`${dialogue.kind}-${dialogue.key}-${dialogue.nonce}`}
+          dialogue={dialogue}
+          members={data.members}
+          dispatching={addDispatch.isPending}
+          onClose={() => setDialogue(null)}
+          onSend={(memberKey, task, via, noticeText) =>
+            addDispatch.mutate({ memberKey, task, via, notice: noticeText })}
+        />
+      )}
+
       {notice && (
         <p
           role="status"
-          className="fixed inset-x-4 bottom-24 z-20 mx-auto flex max-w-md items-center gap-2 rounded-2xl bg-[#14213d] px-4 py-3 text-sm font-medium text-white shadow-xl"
+          className="fixed inset-x-4 bottom-24 z-20 mx-auto flex max-w-md items-center gap-2 rounded-2xl bg-[#24473a] px-4 py-3 text-sm font-medium text-white shadow-xl"
         >
           <Check size={16} className="shrink-0 text-emerald-400" aria-hidden />
           <span className="flex-1">{notice}</span>
@@ -591,7 +836,7 @@ dispatch.state === "failed"
 type="button"
 aria-label={`重试派单「${dispatch.task}」`}
 onClick={() => onRetry(dispatch.id)}
-className="flex items-center gap-1 rounded-full bg-[#14213d] px-3 py-2 text-xs font-bold text-white"
+className="flex items-center gap-1 rounded-full bg-[#24473a] px-3 py-2 text-xs font-bold text-white"
 >
 <RotateCcw size={13} aria-hidden /> 重试
 </button>
@@ -709,7 +954,7 @@ style={{ background: member.color}}
 {member.key!== "muse" && <ViaToggle via={via} setVia={setVia} memberName={member.name} />}
 {taskError && <p role="alert" className="mt-1 text-sm text-red-600">{taskError}</p>}
 <p className="mt-1.5 text-xs text-[var(--dim)]">
-真实下发执行：董事长会指着{via === "manager" && member.key!== "muse"? "总经理": member.name}发话，
+真实下发执行：二楼董事长会指着{via === "manager" && member.key!== "muse"? "总经理": member.name}发话，
 TA 走回工位开工，结果回写到派活记录。状态按真实进度走，不假装。
 </p>
 </form>
@@ -782,7 +1027,7 @@ style={{ accentColor: member.color}}
 type="button"
 onClick={() => { onQuota(quota); setQuotaTouched(false);}}
 disabled={!quotaTouched}
-className="rounded-full bg-[#14213d] px-4 py-2 text-sm font-bold text-white transition disabled:opacity-40"
+className="rounded-full bg-[#24473a] px-4 py-2 text-sm font-bold text-white transition disabled:opacity-40"
 >
 保存额度
 </button>
@@ -883,7 +1128,7 @@ className="min-w-0 flex-1 rounded-2xl border border-[var(--border)] bg-[var(--so
 <button
 type="submit"
 disabled={adding}
-className="flex shrink-0 items-center gap-1.5 rounded-2xl bg-[#14213d] px-4 py-3 font-bold text-white disabled:opacity-50"
+className="flex shrink-0 items-center gap-1.5 rounded-2xl bg-[#24473a] px-4 py-3 font-bold text-white disabled:opacity-50"
 >
 {adding? <Loader2 size={15} className="animate-spin" aria-hidden />: <Send size={15} aria-hidden />}
 派单
@@ -908,7 +1153,7 @@ type="button"
 aria-pressed={filter === key}
 onClick={() => setFilter(key)}
 className={`rounded-full px-3.5 py-1.5 text-sm font-semibold transition ${
-filter === key? "bg-[#14213d] text-white": "bg-[var(--surface)] text-[var(--dim)] shadow-sm"
+filter === key? "bg-[#24473a] text-white": "bg-[var(--surface)] text-[var(--dim)] shadow-sm"
 }`}
 >
 {label}
@@ -1003,7 +1248,7 @@ return (
 type="button"
 aria-label={`复制提示词「${note.title}」`}
 onClick={() => copy(note)}
-className="flex items-center gap-1 rounded-full bg-[#14213d] px-3 py-1.5 text-xs font-bold text-white"
+className="flex items-center gap-1 rounded-full bg-[#24473a] px-3 py-1.5 text-xs font-bold text-white"
 >
 <Copy size={12} aria-hidden /> 复制
 </button>
@@ -1055,7 +1300,7 @@ className="mt-2 w-full rounded-2xl border border-[var(--border)] bg-[var(--soft)
 />
 {error && <p role="alert" className="mt-1 text-sm text-red-600">{error}</p>}
 <div className="mt-2 flex gap-2">
-<button type="submit" className="rounded-full bg-[#14213d] px-5 py-2.5 font-bold text-white">
+<button type="submit" className="rounded-full bg-[#24473a] px-5 py-2.5 font-bold text-white">
 {editingId? "保存修改": "添加"}
 </button>
 {editingId && (
