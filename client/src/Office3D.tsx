@@ -177,6 +177,95 @@ const INITIAL_SPOT: Record<string, string> = {
   codex: "stretch", minis: "coffee",
 };
 
+/* ---------------- 场景注册表（派单 #5/#6 接入） ----------------
+ * 新增场景 = 在 SCENE_REGISTRY 加一份 SceneDef：
+ * 环境 GLB 地址（可为 null 表示代码手搭）+ 工位/休闲/休息/漫游坐标表
+ * + 董事长与 Muse 听令位置 + 活动边界 + 相机。运行时点按钮即切换，
+ * 角色按坐标表重新落位，派活/状态/动画逻辑与场景无关、不用改。
+ * 度假场景模型：3dassets.dev「Beach Surf and Paddle Kit」整包 starter scene
+ * （CC0 1.0，CDN 热链，4.1 MB，208k tris），董事长 2026-12-24 指定接入。
+ */
+export type SceneId = "office" | "beach";
+
+export interface SceneDef {
+  id: SceneId;
+  label: string;
+  emoji: string;
+  /** 环境整包 GLB；null = 代码手搭（办公室） */
+  glbUrl: string | null;
+  glbScale: number;
+  glbY: number;
+  deskX: Record<string, number>;
+  deskZ: number;
+  workLabel: string;
+  leisureSpots: Spot[];
+  restSpot: Spot;
+  wanderPoints: [number, number][];
+  chairmanPos: { x: number; y: number; z: number };
+  museSpot: Spot;
+  bounds: { x: number; zMin: number; zMax: number };
+  camTarget: [number, number, number];
+  radiusScale: number;
+}
+
+const BEACH_LEISURE: Spot[] = [
+  { id: "b-read1", x: -4.6, z: 0.9, heading: 0.3, pose: "read", label: "遮阳伞下看书", bubble: "📖 看书", walkLabel: "去遮阳伞下", weight: 3 },
+  { id: "b-read2", x: 3.9, z: 1.15, heading: -0.25, pose: "read", label: "沙滩椅看书", bubble: "📖 看书", walkLabel: "去沙滩椅", weight: 3 },
+  { id: "b-coffee", x: -2.2, z: -1.35, heading: 0.15, pose: "coffee", label: "海边喝椰子咖啡", bubble: "☕ 咖啡", walkLabel: "去喝咖啡", weight: 2 },
+  { id: "b-stretch", x: 5.1, z: 0.1, heading: -0.4, pose: "stretch", label: "沙滩拉伸运动", bubble: "🤸 拉伸", walkLabel: "去拉伸", weight: 3 },
+  { id: "b-talk1", x: 1.6, z: 1.7, heading: -2.4, pose: "talk", label: "海边碰头聊天", bubble: "💬 聊天", walkLabel: "去海边", weight: 2 },
+  { id: "b-talk2", x: -1.4, z: 1.95, heading: 2.5, pose: "talk", label: "海边碰头聊天", bubble: "💬 聊天", walkLabel: "去海边", weight: 2 },
+  { id: "b-stand", x: 0.2, z: 2.45, heading: 0, pose: "stand", label: "看海发呆", bubble: "🌊 看海", walkLabel: "去看海", weight: 2 },
+  { id: "b-window", x: -5.6, z: -0.7, heading: 0.8, pose: "window", label: "瞭望塔下待命", bubble: "🗼 待命", walkLabel: "去瞭望塔", weight: 1 },
+];
+
+export const SCENE_REGISTRY: SceneDef[] = [
+  {
+    id: "office", label: "办公室", emoji: "🏢",
+    glbUrl: null, glbScale: 1, glbY: 0,
+    deskX: DESK_X, deskZ: CHAIR_Z, workLabel: "工位",
+    leisureSpots: LEISURE_SPOTS, restSpot: REST_SPOT, wanderPoints: WANDER_POINTS,
+    chairmanPos: CHAIRMAN_POS,
+    museSpot: {
+      id: "upstairs", x: MUSE_UPSTAIRS.x, z: MUSE_UPSTAIRS.z, y: MUSE_UPSTAIRS.y,
+      heading: Math.PI, pose: "talk",
+      label: "二楼等董事长指令", bubble: "🫡 董事长，请下指令",
+      walkLabel: "上楼", weight: 1,
+    },
+    bounds: { x: 6.05, zMin: -4.15, zMax: 4.3 },
+    camTarget: [0, 1.3, 0.15], radiusScale: 1,
+  },
+  {
+    id: "beach", label: "海滩度假", emoji: "🏖️",
+    // 3dassets.dev Beach Surf and Paddle Kit starter scene（CC0，CDN 永久直链）
+    glbUrl: "https://cdn.3dassets.dev/assets/39465/v1/model.glb",
+    glbScale: 0.55, glbY: -0.16,
+    deskX: { xiaohong: -5.3, xiaohei: -2.65, muse: 0, codex: 2.65, minis: 5.3 },
+    deskZ: -0.55, workLabel: "沙滩工位",
+    leisureSpots: BEACH_LEISURE,
+    restSpot: {
+      id: "b-rest", x: 4.7, z: 2.0, heading: -0.2, pose: "rest",
+      label: "躺椅休息中", bubble: "💤 休息", walkLabel: "回躺椅", weight: 1,
+    },
+    wanderPoints: [
+      [-4.2, 0.2], [-1.6, 1.1], [1.2, 0.3], [3.6, 1.0], [0.1, -1.5],
+      [-5.2, -1.2], [5.4, -0.9], [2.2, 2.2], [-2.6, -0.4], [0.7, 1.8],
+    ],
+    chairmanPos: { x: -3.6, y: 0, z: -2.55 },
+    museSpot: {
+      id: "b-summon", x: -3.6, z: -1.65, heading: Math.PI, pose: "talk",
+      label: "董事长面前等指令", bubble: "🫡 董事长，请下指令",
+      walkLabel: "去董事长面前", weight: 1,
+    },
+    bounds: { x: 6.6, zMin: -3.4, zMax: 3.1 },
+    camTarget: [0, 0.9, 0], radiusScale: 1.28,
+  },
+];
+
+export function sceneById(id: SceneId): SceneDef {
+  return SCENE_REGISTRY.find((d) => d.id === id) ?? SCENE_REGISTRY[0]!;
+}
+
 const clamp = THREE.MathUtils.clamp;
 const lerp = THREE.MathUtils.lerp;
 function damp(cur: number, target: number, rate: number, dt: number) {
@@ -2474,7 +2563,13 @@ function nearestGap(x: number) {
   return best;
 }
 /** 生成避开工位排与绿植隔断的路径；上下二楼自动走左侧楼梯 */
-function buildPath(from: THREE.Vector3, to: { x: number; z: number; y?: number }): THREE.Vector3[] {
+function buildPath(
+  from: THREE.Vector3,
+  to: { x: number; z: number; y?: number },
+  flat = false,
+): THREE.Vector3[] {
+  // 外接场景（海滩等）是平地：直达，不走办公室楼梯/工位间隙逻辑
+  if (flat) return [new THREE.Vector3(to.x, to.y ?? 0, to.z)];
   const toY = to.y ?? 0;
   const fromUp = from.y > 1;
   const toUp = toY > 1;
@@ -2527,12 +2622,13 @@ function buildPath(from: THREE.Vector3, to: { x: number; z: number; y?: number }
 }
 
 export function Office3D({
-  members, selectedKey, viewMode, sceneTheme, dispatchEvent, onSelect, onActivities, onTapCharacter, summonEvent,
+  members, selectedKey, viewMode, sceneTheme, sceneId, dispatchEvent, onSelect, onActivities, onTapCharacter, summonEvent,
 }: {
   members: OfficeMember[];
   selectedKey: string;
   viewMode: "panorama" | "patrol";
   sceneTheme: SceneTheme;
+  sceneId: SceneId;
   dispatchEvent: { key: string; task: string; via: "direct" | "manager"; nonce: number } | null;
   onSelect: (key: string) => void;
   onActivities: (activities: Record<string, string>) => void;
@@ -2540,8 +2636,8 @@ export function Office3D({
   summonEvent: { nonce: number } | null;
 }) {
   const mountRef = useRef<HTMLDivElement>(null);
-  const stateRef = useRef({ members, selectedKey, viewMode, sceneTheme, dispatchEvent, summonEvent });
-  stateRef.current = { members, selectedKey, viewMode, sceneTheme, dispatchEvent, summonEvent };
+  const stateRef = useRef({ members, selectedKey, viewMode, sceneTheme, sceneId, dispatchEvent, summonEvent });
+  stateRef.current = { members, selectedKey, viewMode, sceneTheme, sceneId, dispatchEvent, summonEvent };
   const selectRef = useRef(onSelect);
   selectRef.current = onSelect;
   const tapRef = useRef(onTapCharacter);
@@ -2549,6 +2645,7 @@ export function Office3D({
   const activitiesRef = useRef(onActivities);
   activitiesRef.current = onActivities;
   const [loadedCount, setLoadedCount] = useState(0);
+  const [sceneLoad, setSceneLoad] = useState("");
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -2596,6 +2693,17 @@ export function Office3D({
     const extras = buildExtras(scene);
     const fishCrew = buildFishCrew(scene);
     const bear = buildBear(scene);
+    /* 场景切换：办公室环境物件（不含灯光/角色/董事长）整体显隐；
+       度假等外接场景的 GLB 装进独立 group，按注册表懒加载一次后缓存。 */
+    const rigRoots = new Set<THREE.Object3D>([...rigs.values()].map((r) => r.root));
+    const officeObjects = scene.children.filter(
+      (c) => !(c instanceof THREE.Light) && c !== chairman.root && !rigRoots.has(c),
+    );
+    const beachGroup = new THREE.Group();
+    beachGroup.visible = false;
+    scene.add(beachGroup);
+    let beachState: "idle" | "loading" | "ready" | "error" = "idle";
+    let activeScene: SceneDef = sceneById("office");
     let disposed = false;
     let loaded = 0;
     const bumpLoaded = () => { loaded += 1; if (!disposed) setLoadedCount(loaded); };
@@ -2620,7 +2728,7 @@ export function Office3D({
       if (spot) claimed.set(spot.id, rig.key);
     };
     const freeSpots = (rig: Rig) =>
-      LEISURE_SPOTS.filter((s) => !claimed.has(s.id) || claimed.get(s.id) === rig.key);
+      activeScene.leisureSpots.filter((s) => !claimed.has(s.id) || claimed.get(s.id) === rig.key);
 
     let lastActivitiesJson = "";
     const publishActivities = () => {
@@ -2776,7 +2884,7 @@ export function Office3D({
         setBubble(rig, spot.bubble);
         applyPoseClip(rig, "working");
       } else {
-        rig.path = buildPath(rig.root.position.clone(), spot);
+        rig.path = buildPath(rig.root.position.clone(), spot, activeScene.id !== "office");
         rig.phaseState = "walking";
         rig.label = category === "desk" ? "去工位路上"
           : category === "summon" ? "上楼见董事长路上"
@@ -2788,9 +2896,9 @@ export function Office3D({
       publishActivities();
     };
     const deskSpot = (rig: Rig, status: MemberStatus): Spot => ({
-      id: `desk-${rig.key}`, x: DESK_X[rig.key] ?? 0, z: CHAIR_Z, heading: 0,
+      id: `desk-${rig.key}`, x: activeScene.deskX[rig.key] ?? 0, z: activeScene.deskZ, heading: 0,
       pose: "desk",
-      label: status === "thinking" ? "工位思考中" : "工位工作中",
+      label: status === "thinking" ? `${activeScene.workLabel}思考中` : `${activeScene.workLabel}工作中`,
       bubble: status === "thinking" ? "💭 思考" : "💻 工作中",
       walkLabel: "去工位", weight: 1,
     });
@@ -2808,7 +2916,7 @@ export function Office3D({
       rig.targetSpot = null;
       rig.targetPose = "stand";
       rig.wanderLeft = 2 + Math.floor(Math.random() * 2);
-      const [wx, wz] = WANDER_POINTS[Math.floor(Math.random() * WANDER_POINTS.length)]!;
+      const [wx, wz] = activeScene.wanderPoints[Math.floor(Math.random() * activeScene.wanderPoints.length)]!;
       if (instant) {
         rig.root.position.set(wx, 0, wz);
         rig.root.rotation.y = Math.random() * Math.PI * 2;
@@ -2818,7 +2926,7 @@ export function Office3D({
         setBubble(rig, "🚶 散步");
         applyPoseClip(rig, "idle");
       } else {
-        rig.path = buildPath(rig.root.position.clone(), { x: wx, z: wz });
+        rig.path = buildPath(rig.root.position.clone(), { x: wx, z: wz }, activeScene.id !== "office");
         rig.phaseState = "walking";
         rig.label = "散步中";
         setBubble(rig, "🚶 散步");
@@ -2834,10 +2942,10 @@ export function Office3D({
         goTo(rig, deskSpot(rig, member.status), "desk", true);
         applyPoseClip(rig, member.status);
       } else if (member.status === "rest") {
-        goTo(rig, REST_SPOT, "rest", true);
+        goTo(rig, activeScene.restSpot, "rest", true);
       } else {
         const preferred = INITIAL_SPOT[member.key];
-        const spot = LEISURE_SPOTS.find((s) => s.id === preferred && !claimed.has(s.id));
+        const spot = activeScene.leisureSpots.find((s) => s.id === preferred && !claimed.has(s.id));
         if (spot) {
           goTo(rig, spot, "leisure", true);
         } else if (preferred === "wander") {
@@ -2856,16 +2964,11 @@ export function Office3D({
     }
     publishActivities();
 
-    /* 点击 Muse：走楼梯上二楼，站到董事长面前等指令 */
+    /* 点击 Muse：到董事长面前等指令（办公室上二楼 / 度假去沙滩椅前） */
     const summonMuse = () => {
       const rig = rigs.get("muse");
       if (!rig) return;
-      const spot: Spot = {
-        id: "upstairs", x: MUSE_UPSTAIRS.x, z: MUSE_UPSTAIRS.z, y: MUSE_UPSTAIRS.y,
-        heading: Math.PI, pose: "talk",
-        label: "二楼等董事长指令", bubble: "🫡 董事长，请下指令",
-        walkLabel: "上楼", weight: 1,
-      };
+      const spot: Spot = activeScene.museSpot;
       const alreadyThere = rig.category === "summon" && rig.phaseState === "acting";
       if (alreadyThere) {
         setBubble(rig, "🫡 董事长，请下指令");
@@ -2940,9 +3043,9 @@ export function Office3D({
       const pickRoots: THREE.Object3D[] = [
         ...[...rigs.values()].map((r) => r.root),
         chairman.root,
-        ...fishCrew.map((f) => f.root),
-        bear.root,
-        ...extras.doors.map((d) => d.pivot),
+        ...(activeScene.id === "office"
+          ? [...fishCrew.map((f) => f.root), bear.root, ...extras.doors.map((d) => d.pivot)]
+          : []),
       ];
       const hits = raycaster.intersectObjects(pickRoots, true)
         .filter((hit) => (hit.object as THREE.Mesh).isMesh);
@@ -2970,7 +3073,9 @@ export function Office3D({
         if (memberKey === "muse") {
           line = rig.category === "summon" && rig.phaseState === "acting"
             ? "董事长，我在您面前，请下指令。"
-            : "收到，我这就上楼到董事长面前听令。";
+            : activeScene.id === "office"
+              ? "收到，我这就上楼到董事长面前听令。"
+              : "收到，我这就到董事长面前听令。";
           summonMuse();
         } else if (status === "working" || status === "thinking") {
           line = `董事长，我正在干活：${rig.label}。新指令直接下，我接着办。`;
@@ -3074,7 +3179,7 @@ export function Office3D({
       // 点地板：涟漪 + 熊哥跑过去看看
       const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
       const floorHit = new THREE.Vector3();
-      if (raycaster.ray.intersectPlane(floorPlane, floorHit)
+      if (activeScene.id === "office" && raycaster.ray.intersectPlane(floorPlane, floorHit)
         && Math.abs(floorHit.x) < 6.5 && floorHit.z > -2.3 && floorHit.z < 4.65) {
         playTone("floor");
         spawnRipple(floorHit, "#2f7d52");
@@ -3102,12 +3207,69 @@ export function Office3D({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       if (!userZoomed && stateRef.current.viewMode === "panorama") {
-        desiredRadius = camera.aspect < 0.95 ? 21.2 : camera.aspect < 1.25 ? 17.4 : 15.6;
+        desiredRadius = (camera.aspect < 0.95 ? 21.2 : camera.aspect < 1.25 ? 17.4 : 15.6)
+          * activeScene.radiusScale;
       }
     };
     resize();
     const observer = new ResizeObserver(resize);
     observer.observe(mount);
+
+    /* 场景切换（注册表驱动）：环境显隐 + 董事长落位 + 全员按新坐标表重新落位 */
+    const applyScene = (def: SceneDef) => {
+      activeScene = def;
+      const isOffice = def.id === "office";
+      for (const obj of officeObjects) obj.visible = isOffice;
+      for (const entry of extras.pointLights) entry.light.visible = isOffice;
+      beachGroup.visible = !isOffice && beachState === "ready";
+      chairman.root.position.set(def.chairmanPos.x, def.chairmanPos.y, def.chairmanPos.z);
+      claimed.clear();
+      for (const rig of rigs.values()) {
+        const status = stateRef.current.members.find((m) => m.key === rig.key)?.status ?? "idle";
+        if (status === "working" || status === "thinking") {
+          goTo(rig, deskSpot(rig, status), "desk", true);
+          applyPoseClip(rig, status);
+        } else if (status === "rest") {
+          goTo(rig, def.restSpot, "rest", true);
+        } else {
+          chooseLeisure(rig, true);
+        }
+      }
+      userZoomed = false;
+      resize();
+      if (!isOffice && def.glbUrl && beachState === "idle") {
+        beachState = "loading";
+        setSceneLoad(`${def.emoji} ${def.label}场景加载中…`);
+        new GLTFLoader().loadAsync(def.glbUrl).then((gltf) => {
+          const model = gltf.scene;
+          model.scale.setScalar(def.glbScale);
+          model.position.y = def.glbY;
+          model.traverse((obj) => {
+            const mesh = obj as THREE.Mesh;
+            if (mesh.isMesh) { mesh.castShadow = true; mesh.receiveShadow = true; }
+          });
+          beachGroup.add(model);
+          beachState = "ready";
+          if (activeScene.id === def.id) {
+            beachGroup.visible = true;
+            setSceneLoad("");
+          }
+        }).catch(() => {
+          beachState = "error";
+          // 加载失败不留空场：办公室环境先顶上，并明说
+          if (activeScene.id === def.id) {
+            for (const obj of officeObjects) obj.visible = true;
+            setSceneLoad("⚠️ 度假场景模型加载失败（网络/CDN），已暂显办公室，点「办公室」再切回可重试");
+            beachState = "idle";
+          }
+        });
+      } else if (!isOffice && beachState === "loading") {
+        setSceneLoad(`${def.emoji} ${def.label}场景加载中…`);
+      } else {
+        setSceneLoad("");
+      }
+      publishActivities();
+    };
 
     let appliedTheme: SceneTheme | null = null;
     const applyTheme = (theme: SceneTheme) => {
@@ -3166,8 +3328,9 @@ export function Office3D({
       }
       const t = clock.elapsedTime;
       elapsed = t;
-      const { members: current, selectedKey: selected, viewMode: mode, sceneTheme: theme } = stateRef.current;
+      const { members: current, selectedKey: selected, viewMode: mode, sceneTheme: theme, sceneId: wantScene } = stateRef.current;
       if (theme !== appliedTheme) { appliedTheme = theme; applyTheme(theme); }
+      if (wantScene !== activeScene.id) applyScene(sceneById(wantScene));
       const statusByKey = new Map(current.map((m) => [m.key, m.status]));
       const amp = reduced ? 0.3 : 1;
 
@@ -3181,8 +3344,10 @@ export function Office3D({
           rig.reactUntil = 0;
           if (want === "desk") goTo(rig, deskSpot(rig, status), "desk");
           else if (want === "rest") {
-            const restFree = !claimed.has(REST_SPOT.id) || claimed.get(REST_SPOT.id) === rig.key;
-            goTo(rig, restFree ? REST_SPOT : { ...REST_SPOT, id: "read1", x: -5.0, z: 2.45, heading: 0.38 }, "rest");
+            const rest = activeScene.restSpot;
+            const restFree = !claimed.has(rest.id) || claimed.get(rest.id) === rig.key;
+            const fallback = activeScene.leisureSpots[0]!;
+            goTo(rig, restFree ? rest : { ...fallback, pose: "rest" as Pose }, "rest");
           } else chooseLeisure(rig);
         } else if (want === "desk" && rig.phaseState === "acting") {
           const spot = deskSpot(rig, status);
@@ -3240,7 +3405,7 @@ export function Office3D({
             if (rig.actTimer <= 0) {
               // 等太久没指令，下楼回岗位/休闲（状态机下一帧接管）
               rig.category = "none";
-              setBubble(rig, "🚶 先下楼待命");
+              setBubble(rig, activeScene.id === "office" ? "🚶 先下楼待命" : "🚶 先回沙滩待命");
             }
           }
           if (rig.category === "leisure") {
@@ -3248,8 +3413,8 @@ export function Office3D({
             if (rig.actTimer <= 0) {
               if (!rig.targetSpot && rig.wanderLeft > 0) {
                 rig.wanderLeft -= 1;
-                const [wx, wz] = WANDER_POINTS[Math.floor(Math.random() * WANDER_POINTS.length)]!;
-                rig.path = buildPath(rig.root.position.clone(), { x: wx, z: wz });
+                const [wx, wz] = activeScene.wanderPoints[Math.floor(Math.random() * activeScene.wanderPoints.length)]!;
+                rig.path = buildPath(rig.root.position.clone(), { x: wx, z: wz }, activeScene.id !== "office");
                 rig.phaseState = "walking";
                 rig.label = "散步中";
                 setBubble(rig, "🚶 散步");
@@ -3261,8 +3426,8 @@ export function Office3D({
             }
           }
         }
-        rig.root.position.x = clamp(rig.root.position.x, -6.05, 6.05);
-        rig.root.position.z = clamp(rig.root.position.z, -4.15, 4.3);
+        rig.root.position.x = clamp(rig.root.position.x, -activeScene.bounds.x, activeScene.bounds.x);
+        rig.root.position.z = clamp(rig.root.position.z, activeScene.bounds.zMin, activeScene.bounds.zMax);
         // 跑步机高度 / 二楼高度（走路时 y 由路径插值，不在这里拉扯）
         if (rig.phaseState === "acting") {
           const restY = rig.targetPose === "treadmill" ? 0.155 : (rig.targetSpot?.y ?? 0);
@@ -3523,7 +3688,7 @@ export function Office3D({
         const rig = rigs.get(selected);
         if (rig) desiredTarget.set(rig.root.position.x, rig.root.position.y + 0.95, rig.root.position.z);
       } else {
-        desiredTarget.set(0, 1.3, 0.15);
+        desiredTarget.set(...activeScene.camTarget);
       }
       camTarget.lerp(desiredTarget, 1 - Math.exp(-4.5 * dt));
       orbit.radius = damp(orbit.radius, desiredRadius, 4.5, dt);
@@ -3570,6 +3735,14 @@ export function Office3D({
         role="img"
         aria-label="两层 3D 办公室：二楼董事长办公室与会议室，一楼办公区、杂物间、厕所、茶水间；点 Muse 上楼等指令，点成员、董事长、鱼鱼小队、墨镜大熊对话下指令，点门开关，点地板熊哥跑过去"
       />
+      {sceneLoad && (
+        <p
+          role="status"
+          className="absolute bottom-10 left-3 rounded-full bg-[#0e5a7a]/90 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur"
+        >
+          {sceneLoad}
+        </p>
+      )}
       {loadedCount < 6 && (
         <p
           role="status"
