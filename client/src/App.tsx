@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import type { Actions } from "../../server/src/actions";
 import { api, type ApiResponse } from "./api";
-import { BEAR_INFO, FISH_CREW, Office3D, type MemberStatus, type SceneTheme, type TapTarget } from "./Office3D";
+import { BEAR_INFO, FISH_CREW, Office3D, SCENE_REGISTRY, type MemberStatus, type SceneId, type SceneTheme, type TapTarget } from "./Office3D";
 
 const FIELDS = actionFields<typeof Actions>();
 
@@ -296,6 +296,20 @@ export function App() {
   const [tab, setTab] = useState<Tab>("team");
   const [selectedKey, setSelectedKey] = useState("muse");
   const [viewMode, setViewMode] = useState<"panorama" | "patrol">("panorama");
+  // 场景切换（注册表驱动）：办公室 / 海滩度假，记住上次选择
+  const [sceneId, setSceneId] = useState<SceneId>(() => {
+    try {
+      return window.localStorage.getItem("office-scene") === "beach" ? "beach" : "office";
+    } catch { return "office"; }
+  });
+  const switchScene = (id: SceneId) => {
+    setSceneId(id);
+    try { window.localStorage.setItem("office-scene", id); } catch { /* 忽略 */ }
+    const def = SCENE_REGISTRY.find((d) => d.id === id);
+    showNotice(id === "beach"
+      ? "🏖️ 全公司去海滩度假！模型从 3dassets.dev 加载，稍等几秒"
+      : `🏢 回到${def?.label ?? "办公室"}，继续干活`);
+  };
   // 自动暗黑亮灯：入夜（18:00–07:00）或系统暗色时自动夜间、办公室亮灯；可手动切换
   const [themeMode, setThemeMode] = useState<"auto" | SceneTheme>("auto");
   const [clockTick, setClockTick] = useState(0);
@@ -435,9 +449,13 @@ export function App() {
               aria-label="3D 办公室实况"
               className="relative mt-3 overflow-hidden rounded-[1.75rem] shadow-lg ring-1 ring-black/10"
               style={{
-                background: night
-                  ? "radial-gradient(120% 90% at 50% 0%, #1e3329 0%, #12211b 55%, #0a1511 100%)"
-                  : "radial-gradient(120% 90% at 50% 0%, #f7f2e6 0%, #efe7d6 55%, #e3dcc8 100%)",
+                background: sceneId === "beach"
+                  ? night
+                    ? "radial-gradient(120% 90% at 50% 0%, #123a52 0%, #0b2740 55%, #071a2c 100%)"
+                    : "radial-gradient(120% 90% at 50% 0%, #bfe8f7 0%, #e8f6ec 55%, #f7ecd2 100%)"
+                  : night
+                    ? "radial-gradient(120% 90% at 50% 0%, #1e3329 0%, #12211b 55%, #0a1511 100%)"
+                    : "radial-gradient(120% 90% at 50% 0%, #f7f2e6 0%, #efe7d6 55%, #e3dcc8 100%)",
               }}
             >
               <div className="h-[430px] sm:h-[510px]">
@@ -446,6 +464,7 @@ export function App() {
                   selectedKey={selected.key}
                   viewMode={viewMode}
                   sceneTheme={sceneTheme}
+                  sceneId={sceneId}
                   dispatchEvent={dispatchEvent}
                   onSelect={setSelectedKey}
                   onActivities={onActivities}
@@ -456,7 +475,7 @@ export function App() {
 
               <div className="absolute left-3 top-3 flex items-center gap-2 rounded-full bg-black/45 py-1.5 pl-3 pr-3.5 text-xs font-semibold text-white backdrop-blur">
                 <span className="live-dot h-2 w-2 rounded-full bg-emerald-400" aria-hidden />
-                办公室实况
+                {sceneId === "beach" ? "海滩度假实况" : "办公室实况"}
                 <span className="hidden font-normal text-white/75 sm:inline">
                   {stats.working} 执行 · {stats.leisure} 休闲
                 </span>
@@ -478,6 +497,21 @@ export function App() {
                     : night ? <Moon size={16} aria-hidden /> : <Sun size={16} aria-hidden />}
                   {themeMode === "auto" ? "自动" : night ? "亮灯" : "日间"}
                 </button>
+                <div className="flex overflow-hidden rounded-full bg-white/90 shadow backdrop-blur" role="group" aria-label="场景">
+                  {SCENE_REGISTRY.map((def) => (
+                    <button
+                      key={def.id}
+                      type="button"
+                      aria-pressed={sceneId === def.id}
+                      className={`px-3 py-2 text-sm font-semibold transition ${
+                        sceneId === def.id ? "bg-[#0e7aa8] text-white" : "text-slate-600"
+                      }`}
+                      onClick={() => switchScene(def.id)}
+                    >
+                      {def.emoji} {def.label}
+                    </button>
+                  ))}
+                </div>
                 <div className="flex overflow-hidden rounded-full bg-white/90 shadow backdrop-blur" role="group" aria-label="视角">
                   {([["panorama", "全景"], ["patrol", "跟随"]] as const).map(([mode, label]) => (
                     <button
@@ -502,7 +536,7 @@ export function App() {
                       <span className="flex items-center gap-1.5">
                         <span className="h-2 w-2 rounded-full bg-[#c9a355]" aria-hidden />
                         <b>董事长 MuTu</b>
-                        <span className="text-white/75">二楼办公室喝茶 · 点 Muse 上楼听令</span>
+                        <span className="text-white/75">{sceneId === "beach" ? "沙滩椅喝茶看海 · 点 Muse 到面前听令" : "二楼办公室喝茶 · 点 Muse 上楼听令"}</span>
                       </span>
                       {data.members.map((m) => (
                         <span key={m.key} className="flex items-center gap-1.5">
@@ -566,12 +600,13 @@ export function App() {
                   setSummonNonce(Date.now());
                   setDialogue({
                     kind: "member", key: "muse", name: "Muse",
-                    line: "收到，我这就上楼到董事长面前听令。", nonce: Date.now(),
+                    line: sceneId === "beach" ? "收到，我这就到董事长面前听令。" : "收到，我这就上楼到董事长面前听令。",
+                    nonce: Date.now(),
                   });
                 }}
                 className="rounded-full bg-[#7c5cff] px-3.5 py-2 text-sm font-bold text-white shadow-sm transition hover:opacity-90"
               >
-                召唤 Muse 上楼听令
+                {sceneId === "beach" ? "召唤 Muse 到董事长面前" : "召唤 Muse 上楼听令"}
               </button>
               <button
                 type="button"
