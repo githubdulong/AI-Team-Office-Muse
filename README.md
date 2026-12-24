@@ -1,0 +1,104 @@
+<div align="center">
+
+<img src="assets/banner.png" alt="AI 团队办公室 · Muse 版" width="100%">
+
+# 🏢 AI 团队办公室 · Muse 版
+
+**董事长 MuTu 坐老板椅喝茶，指着谁派给谁；Muse 总经理往下派，成员回工位真干活。**
+
+**Chairman MuTu points, Muse the GM delegates, and the team walks back to their desks to do real work.**
+
+![Scene](https://img.shields.io/badge/场景-等距_3D_办公室-5ac8fa?style=flat-square)
+![Dispatch](https://img.shields.io/badge/派单-真实执行-34c759?style=flat-square)
+![Team](https://img.shields.io/badge/团队-OpenClaw_·_DeepSeek_Harness_·_Codex_·_Minis-af52de?style=flat-square)
+![License](https://img.shields.io/badge/License-MIT-ff9500?style=flat-square)
+
+[中文](#-中文) · [English](#-english)
+
+</div>
+
+---
+
+## 🇨🇳 中文
+
+### 这是什么
+
+一个运行在 **Muse Space** 里的 AI 团队办公室：精致等距 3D 微缩场景，人物会自己走动。没任务时散步、跑步机/拉伸/哑铃运动、看书、喝咖啡；一派单，董事长指着人发话，成员走回工位办公。
+
+### 组织架构
+
+| 角色 | 说明 |
+| --- | --- |
+| 😎 董事长 **MuTu** | 墨镜西装，老板椅喝茶巡场；可单独直派，也可交给总经理往下派 |
+| 🧭 总经理 **Muse** | 拆解任务、转派最合适的成员、验收结果再汇报 |
+| 🦞 **OpenClaw** | 基本任务，图快 |
+| 🐋 **DeepSeek Harness** | 复杂任务，图稳 |
+| 💻 **Codex** | 写代码 |
+| 📱 **Minis** | 手机端主控 |
+
+### 功能
+
+- 🎬 **活的办公室**：闲时自由活动（散步/运动/看书/咖啡），派单后回工位，动画丝滑
+- 👉 **指人派单**：董事长指着谁、气泡发话，成员走过去接单
+- 📋 **真实派单**：直派 / 经总经理转派两种模式；排队 → 执行 → 完成/失败状态实时回写，失败可重试，结果带证据
+- 🚫 **不造假**：状态不能手动假装完成，通道不通就明确报失败
+- 🌗 **昼夜模式**、全景/跟随视角、实况 ticker、派活筛选与结果展示
+
+### 教程
+
+1. **建 Space**：把本仓库源码下载后发给你的 Muse，说：`按这个源码建 Space，名字 AI 团队办公室`。
+2. **接你的团队**：成员通道按你自己的环境接（OpenClaw / DeepSeek Harness / Codex / Minis 各走各的真实通道）；没有的成员改名或删掉即可。
+3. **派单**：打开 Space，选成员直派，或交给 Muse 总经理往下派，看着他们回工位干活。
+
+> 源码已脱敏：无真实地址、密码、账号、派单记录。董事长形象与名字是 MuTu 本人设定，复用请换成你自己的。
+
+### 参考与致谢
+
+等距微缩办公室的呈现思路参考了开源项目 [Gaurav2693/ai-office](https://github.com/Gaurav2693/ai-office)（MIT）与 [atlassian-labs/roving-office](https://github.com/atlassian-labs/roving-office)（Apache-2.0），本仓库为 Muse Space 内的独立实现，致谢原作者的灵感。
+
+---
+
+## 🇬🇧 English
+
+### What is this
+
+An AI team office that lives in a **Muse Space**: a polished isometric 3D diorama where characters walk around on their own. Idle members stroll, work out, read, or grab coffee; dispatch a task and the chairman points, a speech bubble pops, and the member walks back to their desk.
+
+### Org chart
+
+| Role | Description |
+| --- | --- |
+| 😎 Chairman **MuTu** | Sunglasses and suit, sipping tea in the boss chair; dispatch directly or via the GM |
+| 🧭 GM **Muse** | Breaks tasks down, delegates to the best member, verifies before reporting |
+| 🦞 **OpenClaw** | Everyday tasks, fast |
+| 🐋 **DeepSeek Harness** | Complex tasks, steady |
+| 💻 **Codex** | Coding |
+| 📱 **Minis** | Phone-side control |
+
+### Features
+
+- 🎬 **A living office**: idle wandering, workouts, reading, coffee; back to desks when dispatched
+- 👉 **Point-to-dispatch**: the chairman points at a member with a speech bubble
+- 📋 **Real execution**: direct or via-GM dispatch; queued → running → done/failed written back live, retry on failure, results with evidence
+- 🚫 **No faking**: status can't be manually faked; broken channels report failure honestly
+- 🌗 Day/night mode, panorama/follow camera, live ticker, dispatch filtering
+
+### Getting started
+
+1. **Create the Space**: download this repo, send it to your Muse, and say: `Build a Space from this source, named AI Team Office`.
+2. **Wire your team**: connect each member through your own real channels (OpenClaw / DeepSeek Harness / Codex / Minis); rename or remove members you don't have.
+3. **Dispatch**: open the Space, dispatch directly or let Muse the GM delegate, and watch them work.
+
+> Source is sanitized: no real addresses, passwords, accounts, or dispatch records. The chairman persona is MuTu's own; swap in yours when reusing.
+
+### Credits
+
+The isometric miniature-office presentation was inspired by [Gaurav2693/ai-office](https://github.com/Gaurav2693/ai-office) (MIT) and [atlassian-labs/roving-office](https://github.com/atlassian-labs/roving-office) (Apache-2.0). This repo is an independent implementation inside a Muse Space; thanks to the original authors for the inspiration.
+
+---
+
+<div align="center">
+
+**MuTu 利用 Muse app 制作 · Made by MuTu using the Muse app**
+
+</div>
