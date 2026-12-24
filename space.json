@@ -1,7 +1,7 @@
 {
-  "description": "AI 团队办公室 Muse 版：董事长 MuTu、Muse 总经理，OpenClaw / DeepSeek Harness / Codex / Minis 真实派单，等距 3D 办公室。",
+  "description": "两层 AI 团队 3D 办公室：二楼董事长办公室与会议室，一楼办公区、杂物间、厕所、茶水间；点 Muse 上楼听令，点成员、董事长、鱼鱼小队、墨镜大熊对话真实派活，入夜自动亮灯。",
   "entry": "client/dist/index.html",
-  "name": "AI 团队办公室",
+  "name": "AI 打工团队办公室",
   "platformVersion": 33,
   "runtime": "typescript",
   "slug": "ai-da-gong-tuan-dui-ban-gong-shi"
