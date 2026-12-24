@@ -1,0 +1,8 @@
+{
+  "description": "AI 团队办公室 Muse 版：董事长 MuTu、Muse 总经理，OpenClaw / DeepSeek Harness / Codex / Minis 真实派单，等距 3D 办公室。",
+  "entry": "client/dist/index.html",
+  "name": "AI 团队办公室",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "ai-da-gong-tuan-dui-ban-gong-shi"
+}
