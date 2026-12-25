@@ -304,7 +304,16 @@ async function loadState(ctx: Ctx) {
     .select()
     .from(schema.notes)
     .orderBy(asc(schema.notes.sort), asc(schema.notes.id));
+  const settingRows = await db.select().from(schema.settings);
+  const settingMap = new Map(settingRows.map((r) => [r.key, r.value]));
   return {
+    settings: {
+      scene: settingMap.get("scene") === "beach" ? ("beach" as const) : ("office" as const),
+      themeMode:
+        settingMap.get("themeMode") === "day" ? ("day" as const)
+        : settingMap.get("themeMode") === "night" ? ("night" as const)
+        : ("auto" as const),
+    },
     members: memberRows.map((m) => ({
       key: m.key,
       name: m.name,
@@ -336,6 +345,10 @@ const stateResponse = z.object({
   members: z.array(memberOut),
   dispatches: z.array(dispatchOut),
   notes: z.array(noteOut),
+  settings: z.object({
+    scene: z.enum(["office", "beach"]),
+    themeMode: z.enum(["auto", "day", "night"]),
+  }),
 });
 
 export const Actions = {
@@ -550,6 +563,29 @@ export const Actions = {
         .returning();
       ctx.invalidateQueries();
       return { ok: true, id: inserted?.id ?? 0 };
+    },
+  }),
+
+  saveSetting: defineAction({
+    description: "保存界面设置到服务端（场景 office/beach、明暗 auto/day/night），重开不丢，不靠浏览器缓存。",
+    request: z.object({
+      scene: z.enum(["office", "beach"]).optional(),
+      themeMode: z.enum(["auto", "day", "night"]).optional(),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const entries: [string, string][] = [];
+      if (args.scene) entries.push(["scene", args.scene]);
+      if (args.themeMode) entries.push(["themeMode", args.themeMode]);
+      for (const [key, value] of entries) {
+        await db
+          .insert(schema.settings)
+          .values({ key, value })
+          .onConflictDoUpdate({ target: schema.settings.key, set: { value } });
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
     },
   }),
 
