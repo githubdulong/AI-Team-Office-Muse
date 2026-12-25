@@ -46,6 +46,8 @@
 - 🐟 **鱼鱼小队 + 墨镜大熊**：全部可点对话下指令（气泡/粒子/涟漪/音效反馈），可传话给总经理
 - 🪜 **召唤上楼**：点 Muse 或「召唤 Muse 上楼听令」，他走楼梯上二楼站到董事长面前等指令
 - 🌗 **自动暗黑**：入夜或系统暗色自动切换并亮起办公室灯光，也可手动切换；全景/跟随视角、实况 ticker、派活筛选与结果展示
+- 🎨 **黑白扁平 iOS 风 UI**（2026-12-25 改版）：系统灰底白卡 / 纯黑底深灰卡、细字重、状态绿/红小字、浅蓝胶囊选中态，无拟物、无渐变玻璃光晕；已去掉自选主题色，只留明暗跟随系统/手动与语言
+- 💾 **设置服务端持久化**：场景（办公室/海滩）、明暗、语言等设置存 Space 服务端数据库（settings 表），不靠浏览器缓存，换设备/隔天打开不还原
 - 🏖️ **海滩度假**：舞台右上角「🏢 办公室 / 🏖️ 海滩度假」一键切换并记住选择；海滩下工作中是沙滩工位、休息是躺椅、闲时看海/看书/拉伸/聊天，董事长沙滩椅喝茶，点 Muse 走到面前听令，派活逻辑不变。海滩场景模型来自 [3dassets.dev](https://3dassets.dev)「Beach Surf and Paddle Kit」（CC0 1.0）
 
 ### 教程
@@ -86,6 +88,8 @@ An AI team office that lives in a **Muse Space**: a two-storey office building (
 - 📋 **Real execution**: direct or via-GM dispatch; queued → running → done/failed written back live, retry on failure, results with evidence
 - 🚫 **No faking**: status can't be manually faked; broken channels report failure honestly
 - 🌗 Day/night mode, panorama/follow camera, live ticker, dispatch filtering
+- 🎨 **Flat black-and-white iOS-style UI** (2026-12-25 redesign): system-gray/white cards, pure-black dark mode, fine type weights, green/red status text, light-blue capsule selection; no skeuomorphism, gradients, or glass effects; custom theme colors removed, only light/dark (system or manual) and language remain
+- 💾 **Server-side persisted settings**: scene (office/beach), appearance, and language are stored in the Space server database (settings table), not browser cache, so they survive across devices and days
 - 🏖️ **Beach vacation**: one-tap office/beach scene switch (top-right, remembered); beach desks for work, loungers for rest, sea-gazing/reading/stretching when idle, chairman sipping tea on a beach chair, summon Muse to stand before him. Beach scene model: [3dassets.dev](https://3dassets.dev) "Beach Surf and Paddle Kit" (CC0 1.0)
 
 ### Getting started
