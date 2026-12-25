@@ -73,31 +73,31 @@ export const FISH_CREW: FishSpec[] = [
   {
     key: "fish-beige", name: "阿呆", title: "鱼鱼小队 · 迎宾",
     body: "#e8d9ae", lid: "#b8a06a", lip: "#c07f3e", shirt: "#e8d9ae", pants: "#1d7fd1",
-    height: 1.02, width: 0.34, x: -4.42, accessory: "belt",
+    height: 1.02, width: 0.34, x: -5.95, accessory: "belt",
     lines: ["……（慢半拍）董事长好。", "我站这儿迎宾，谁来都先过我这关。", "有指令？说吧，我传给 Muse 总经理。"],
   },
   {
     key: "fish-yellow", name: "阿黄", title: "鱼鱼小队 · 气氛组",
     body: "#f5c518", lid: "#a8a02e", lip: "#7a6fd0", shirt: "#8a8f1f", pants: "#17a2b8",
-    height: 1.22, width: 0.46, x: -3.42, accessory: "peace",
+    height: 1.22, width: 0.46, x: -5.35, accessory: "peace",
     lines: ["耶！董事长来啦，今天也要 Happy EveryDay！", "气氛组报到，派活我帮你喊人！", "指令交给我，传话绝不掉链子。"],
   },
   {
     key: "fish-orange", name: "阿橙", title: "鱼鱼小队 · 队长",
     body: "#f26a1b", lid: "#d94f04", lip: "#f2b04e", shirt: "#6db3f2", pants: "#f26a1b",
-    height: 1.52, width: 0.42, x: -2.32, accessory: "tall",
+    height: 1.52, width: 0.42, x: -4.75, accessory: "tall",
     lines: ["队长阿橙在此，鱼鱼小队全员到齐。", "站得高看得远，办公室风吹草动我都盯着。", "董事长下指令，我立刻转达总经理。"],
   },
   {
     key: "fish-blue", name: "阿蓝", title: "鱼鱼小队 · 观察员",
     body: "#57c8e8", lid: "#1d8fc4", lip: "#f28bb4", shirt: "#ffffff", pants: "#e01f2e",
-    height: 1.32, width: 0.5, x: -1.18, accessory: "spots",
+    height: 1.32, width: 0.5, x: -4.15, accessory: "spots",
     lines: ["（眯眼）我都看见了，谁在摸鱼我都知道。", "观察员阿蓝，汇报完毕。", "要派活？写下来，我传给 Muse。"],
   },
   {
     key: "fish-brown", name: "阿棕", title: "鱼鱼小队 · 茶水担当",
     body: "#b06a35", lid: "#8a4f24", lip: "#f2c4a7", shirt: "#8b5cf6", pants: "#8b5cf6",
-    height: 0.84, width: 0.44, x: -0.18, accessory: "cup",
+    height: 0.84, width: 0.44, x: -3.55, accessory: "cup",
     lines: ["董事长喝茶吗？我这杯刚泡好。", "茶水间归我管，咖啡也行。", "指令给我，我边送茶边传话。"],
   },
 ];
@@ -381,6 +381,10 @@ interface Rig {
   disc: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
   bubble: THREE.Sprite | null;
   bubbleText: string;
+  bubbleLift: number;
+  socialKey: string | null;
+  greetUntil: number;
+  greetHeading: number;
   phase: number;
   seated: boolean;
   reactUntil: number;
@@ -483,8 +487,8 @@ function buildRig(member: OfficeMember): Rig {
   const spine = box(0.02, 0.04, 0.27, std("#8a6d4b", 0.7));
   spine.position.y = 0.02;
   book.add(cover, pages, spine);
-  book.position.set(0, 0.52, 0.3);
-  book.rotation.x = -0.55;
+  book.position.set(0, 0.45, 0.33);
+  book.rotation.x = -0.68;
   book.visible = false;
   root.add(book);
 
@@ -493,7 +497,8 @@ function buildRig(member: OfficeMember): Rig {
     root, model: null, mixer: null, actions: new Map(),
     currentClip: null, currentAction: null, cup: null, headBone: null,
     book, nameplate, ring, disc,
-    bubble: null, bubbleText: "",
+    bubble: null, bubbleText: "", bubbleLift: 0.36, socialKey: null,
+    greetUntil: 0, greetHeading: 0,
     phase: Math.random() * Math.PI * 2,
     seated: false, reactUntil: 0, squashUntil: 0,
     category: "none", phaseState: "acting", path: [],
@@ -563,6 +568,8 @@ interface ChairmanRig {
   pointUntil: number;
   pointKey: string;
   homeHeading: number;
+  nextAdjustAt: number;
+  adjustUntil: number;
 }
 
 function buildChairman(scene: THREE.Scene): ChairmanRig {
@@ -640,31 +647,34 @@ function buildChairman(scene: THREE.Scene): ChairmanRig {
   const plate = pillSprite("董事长 MuTu", {
     bg: "#24473a", fg: "#f0cf82", dot: "#c9a355", fontPx: 38, height: 0.3,
   });
-  plate.position.y = 1.78;
+  plate.position.y = 1.92;
   rig.nameplate = plate;
   rig.root.add(plate);
   rig.targetPose = "coffee";
   root.add(rig.root);
 
-  // 墨镜（帅气逼人😎）：每帧贴合头部骨骼位置
+  /* 墨镜（帅气逼人😎）：直接挂到 Head 骨骼上，位置/转头/低头全跟随。
+     坐标为骨骼本地（模型单位）：眼位在骨骼上方 0.12、前方 0.245（按模型
+     眼睛贴图实测），镜片平面略贴脸不陷不飘，镜腿收进头发两侧。 */
   const shades = new THREE.Group();
+  shades.position.set(0, 0.12, 0.252);
   const lensMat = new THREE.MeshStandardMaterial({ color: "#0a0c10", roughness: 0.12, metalness: 0.55 });
   for (const side of [-1, 1]) {
-    const lens = rbox(0.16, 0.12, 0.032, 0.03, lensMat);
-    lens.position.set(0.1 * side, 0, 0.24);
-    lens.rotation.y = 0.1 * side;
-    const glint = box(0.032, 0.09, 0.01, new THREE.MeshBasicMaterial({ color: "#f0cf82", transparent: true, opacity: 0.8 }));
-    glint.position.set(0.072 * side, 0.005, 0.262);
+    const lens = rbox(0.175, 0.135, 0.035, 0.032, lensMat);
+    lens.position.set(0.105 * side, 0, 0);
+    lens.rotation.y = 0.12 * side;
+    const glint = box(0.032, 0.095, 0.01, new THREE.MeshBasicMaterial({ color: "#f0cf82", transparent: true, opacity: 0.8 }));
+    glint.position.set(0.078 * side, 0.008, 0.021);
     glint.rotation.z = 0.5;
-    const temple = box(0.024, 0.024, 0.24, lensMat);
-    temple.position.set(0.19 * side, 0.035, 0.12);
+    const temple = box(0.024, 0.024, 0.27, lensMat);
+    temple.position.set(0.198 * side, 0.042, -0.135);
     shades.add(lens, glint, temple);
   }
-  const bridge = box(0.07, 0.024, 0.028, lensMat);
-  bridge.position.set(0, 0.03, 0.245);
+  const bridge = box(0.075, 0.026, 0.03, lensMat);
+  bridge.position.set(0, 0.038, 0.002);
   shades.add(bridge);
   shades.visible = false;
-  rig.root.add(shades);
+  shades.traverse((obj) => { obj.userData.memberKey = "chairman"; });
 
   // 茶桌：茶壶 + 茶杯 + 热气
   const teaTable = new THREE.Group();
@@ -706,7 +716,10 @@ function buildChairman(scene: THREE.Scene): ChairmanRig {
   }
 
   scene.add(root);
-  return { root, rig, shades, steam, bubble: null, reactUntil: 0, pointUntil: 0, pointKey: "", homeHeading };
+  return {
+    root, rig, shades, steam, bubble: null, reactUntil: 0, pointUntil: 0, pointKey: "",
+    homeHeading, nextAdjustAt: 5, adjustUntil: 0,
+  };
 }
 
 /* ---------------- 鱼鱼小队（Happy EveryDay 鱼人物） ---------------- */
@@ -719,6 +732,7 @@ interface FishRig {
   bubble: THREE.Sprite | null;
   bubbleUntil: number;
   reactUntil: number;
+  nextGreetAt: number;
   phase: number;
 }
 
@@ -731,8 +745,9 @@ function tagTap(root: THREE.Object3D, kind: TapTarget["kind"], key: string) {
 
 function buildFish(spec: FishSpec): FishRig {
   const root = new THREE.Group();
-  root.position.set(spec.x, 0.045, 4.38);
-  root.scale.setScalar(1.16);
+  // 迎宾小队：明显缩小、靠左前角站，不挡视线不碍事
+  root.position.set(spec.x, 0.045, 4.52);
+  root.scale.setScalar(0.68);
   const body = new THREE.Group();
   root.add(body);
   const r = spec.width / 2;
@@ -864,30 +879,30 @@ function buildFish(spec: FishSpec): FishRig {
     body.add(arm);
   }
   const plate = pillSprite(spec.name, {
-    bg: "rgba(255,253,244,0.94)", fg: "#254138", dot: spec.body, fontPx: 34, height: 0.19,
+    bg: "rgba(255,253,244,0.94)", fg: "#254138", dot: spec.body, fontPx: 34, height: 0.27,
   });
-  plate.position.y = h + 0.24;
+  plate.position.y = h + 0.3;
   root.add(plate);
   tagTap(root, "fish", spec.key);
   return {
-    spec, root, body, eyes, bubble: null, bubbleUntil: 0, reactUntil: 0,
+    spec, root, body, eyes, bubble: null, bubbleUntil: 0, reactUntil: 0, nextGreetAt: 0,
     phase: Math.random() * Math.PI * 2,
   };
 }
 
 function buildFishCrew(scene: THREE.Scene): FishRig[] {
-  const rug = rbox(5.3, 0.045, 1.0, 0.08, std("#173f3a", 0.95));
-  rug.position.set(-2.3, 0.022, 4.42);
+  const rug = rbox(3.15, 0.045, 0.72, 0.08, std("#173f3a", 0.95));
+  rug.position.set(-4.75, 0.022, 4.55);
   rug.castShadow = false;
   scene.add(rug);
-  const trim = rbox(5.34, 0.02, 1.04, 0.05, std("#c9a355", 0.45, 0.5));
-  trim.position.set(-2.3, 0.008, 4.42);
+  const trim = rbox(3.19, 0.02, 0.76, 0.05, std("#c9a355", 0.45, 0.5));
+  trim.position.set(-4.75, 0.008, 4.55);
   trim.castShadow = false;
   scene.add(trim);
   const sign = pillSprite("鱼鱼小队 · Happy EveryDay", {
-    bg: "#173f3a", fg: "#f7efdd", dot: "#f5c518", fontPx: 36, height: 0.27,
+    bg: "#173f3a", fg: "#f7efdd", dot: "#f5c518", fontPx: 36, height: 0.23,
   });
-  sign.position.set(-2.3, 2.06, 4.42);
+  sign.position.set(-4.75, 1.52, 4.55);
   scene.add(sign);
   return FISH_CREW.map((spec) => {
     const fish = buildFish(spec);
@@ -904,24 +919,30 @@ interface BearRig {
   armL: THREE.Group;
   armR: THREE.Group;
   head: THREE.Group;
+  shades: THREE.Group;
   bubble: THREE.Sprite | null;
   bubbleUntil: number;
   reactUntil: number;
+  saluteUntil: number;
+  nextAdjustAt: number;
   state: "walk" | "pause";
   target: THREE.Vector3;
   timer: number;
   phase: number;
 }
 
+/* 巡逻走边线：避开工位区、休闲区、鱼鱼迎宾角和镜头正中，不挡人 */
 const BEAR_WAYPOINTS: [number, number][] = [
-  [4.9, 1.45], [2.55, 2.75], [0.55, 1.15], [-2.75, 0.85], [-4.55, 0.55],
-  [5.55, -0.55], [3.35, -0.45], [0.15, 3.25], [-1.05, 0.35], [4.15, 3.35],
+  [5.95, 3.95], [5.9, 0.55], [5.75, -1.35], [3.6, 4.05], [0.6, 4.1],
+  [-2.5, 4.0], [-5.05, 2.35], [-5.15, 0.35], [2.2, 4.0], [5.95, 1.9],
 ];
 
 function buildBear(scene: THREE.Scene): BearRig {
   const root = new THREE.Group();
-  root.position.set(1.85, 0, 3.05);
-  root.rotation.y = 0.35;
+  // 熊哥明显缩小、靠边站，不碍事
+  root.position.set(5.95, 0, 3.95);
+  root.rotation.y = -0.5;
+  root.scale.setScalar(0.7);
   const body = new THREE.Group();
   root.add(body);
   const fur = std("#5b3a24", 0.85);
@@ -1001,23 +1022,23 @@ function buildBear(scene: THREE.Scene): BearRig {
   const mouth = rbox(0.16, 0.025, 0.02, 0.01, std("#3a2417", 0.6));
   mouth.position.set(0, -0.24, 0.43);
   head.add(muzzle, nose, mouth);
-  // 墨镜（酷酷的）
+  // 墨镜（酷酷的）：贴脸戴正，不悬空
   const shades = new THREE.Group();
-  shades.position.set(0, 0.1, 0.35);
+  shades.position.set(0, 0.1, 0.26);
   const lensMat = new THREE.MeshStandardMaterial({ color: "#0a0c10", roughness: 0.12, metalness: 0.55 });
   for (const side of [-1, 1]) {
     const lens = rbox(0.28, 0.2, 0.05, 0.05, lensMat);
-    lens.position.set(side * 0.17, 0, 0.07);
-    lens.rotation.y = side * 0.14;
+    lens.position.set(side * 0.17, 0, 0.055);
+    lens.rotation.y = side * 0.16;
     const glint = box(0.04, 0.13, 0.012, new THREE.MeshBasicMaterial({ color: "#f0cf82", transparent: true, opacity: 0.85 }));
-    glint.position.set(side * 0.11, 0.01, 0.1);
+    glint.position.set(side * 0.11, 0.01, 0.085);
     glint.rotation.z = 0.5;
-    const temple = box(0.03, 0.03, 0.34, lensMat);
-    temple.position.set(side * 0.36, 0.05, -0.12);
+    const temple = box(0.03, 0.03, 0.36, lensMat);
+    temple.position.set(side * 0.35, 0.05, -0.14);
     shades.add(lens, glint, temple);
   }
   const bridge = box(0.12, 0.04, 0.04, lensMat);
-  bridge.position.set(0, 0.05, 0.08);
+  bridge.position.set(0, 0.05, 0.065);
   shades.add(bridge);
   head.add(shades);
   const plate = pillSprite("熊哥 · 保镖", {
@@ -1028,8 +1049,9 @@ function buildBear(scene: THREE.Scene): BearRig {
   tagTap(root, "bear", BEAR_INFO.key);
   scene.add(root);
   return {
-    root, body, armL, armR, head, bubble: null, bubbleUntil: 0, reactUntil: 0,
-    state: "pause", target: new THREE.Vector3(2.55, 0, 2.75), timer: 6, phase: 0,
+    root, body, armL, armR, head, shades, bubble: null, bubbleUntil: 0, reactUntil: 0,
+    saluteUntil: 0, nextAdjustAt: 14,
+    state: "pause", target: new THREE.Vector3(5.9, 0, 0.55), timer: 6, phase: 0,
   };
 }
 
@@ -2715,13 +2737,18 @@ export function Office3D({
     }
     loadModelInto(chairman.rig, MODEL_URL.chairman!, 0.98)
       .then(() => {
-        chairman.shades.visible = true;
+        // 墨镜挂 Head 骨骼：转头、低头、指人全程戴正跟随
+        if (chairman.rig.headBone) {
+          chairman.rig.headBone.add(chairman.shades);
+          chairman.shades.visible = true;
+        }
         setClip(chairman.rig, "Coffee", { loop: true, fade: 0 });
         bumpLoaded();
       })
       .catch(bumpLoaded);
     let lastDispatchNonce = 0;
     let lastSummonNonce = 0;
+    let nextPraiseAt = 22;
 
     /* 活动点占用表 */
     const claimed = new Map<string, string>();
@@ -2935,6 +2962,298 @@ export function Office3D({
         setClip(rig, "Walk", { loop: true, timeScale: 0.95 });
       }
       publishActivities();
+    };
+
+    /* ---------------- 自主进化：真实见面互动 ----------------
+       走近先停下、转身面向对方、打招呼（挥手/点头/恭敬行礼按身份），
+       迎面相遇侧身让路、同向保持距离，绝不穿人盖过去。
+       同一对人 50 秒冷却防刷屏；忙碌干活的人只简短点头不打断。 */
+    interface GreetLine { rig: Rig; text: string; at: number; done: boolean }
+    interface ActiveGreet { parts: Rig[]; until: number; lines: GreetLine[] }
+    const activeGreets: ActiveGreet[] = [];
+    const pairCooldown = new Map<string, number>();
+    const pairKeyOf = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+    const faceHeading = (from: Rig, toPos: THREE.Vector3) =>
+      Math.atan2(toPos.x - from.root.position.x, toPos.z - from.root.position.z);
+    const restoreAfterGreet = (rig: Rig) => {
+      rig.greetUntil = 0;
+      rig.bubbleLift = 0.36;
+      const status = stateRef.current.members.find((m) => m.key === rig.key)?.status ?? "idle";
+      if (rig.phaseState === "walking") {
+        setClip(rig, "Walk", { loop: true, timeScale: rig.category === "leisure" ? 0.95 : 1.35 });
+        setBubble(rig, rig.category === "desk" ? "💼 收到任务"
+          : rig.category === "summon" ? "🫡 马上到！" : "🚶 散步");
+      } else {
+        applyPoseClip(rig, status);
+        if (rig.targetSpot) {
+          rig.finalHeading = rig.targetSpot.heading;
+          setBubble(rig, rig.targetSpot.bubble);
+        }
+      }
+    };
+    const startGreet = (
+      parts: Rig[], lines: { rig: Rig; text: string; delay: number }[],
+      duration: number, now: number,
+    ) => {
+      const greet: ActiveGreet = {
+        parts, until: now + duration,
+        lines: lines.map((l) => ({ rig: l.rig, text: l.text, at: now + l.delay, done: false })),
+      };
+      parts.forEach((rig, i) => {
+        rig.greetUntil = greet.until;
+        rig.bubbleLift = 0.36 + i * 0.32;
+        const other = parts.find((p) => p !== rig);
+        if (other) rig.greetHeading = faceHeading(rig, other.root.position);
+        else rig.greetHeading = rig.root.rotation.y;
+        if (!rig.seated || rig.phaseState === "walking") {
+          setClip(rig, i === 0 ? "Wave" : "Talk", { loop: true, timeScale: 0.95 });
+        }
+      });
+      activeGreets.push(greet);
+    };
+    const GREET_PAIRS: [string, string][] = [
+      ["👋 嗨，{b}！", "👋 嗨！忙啥呢？"],
+      ["☕ 咖啡续上了？", "续上了，干劲拉满"],
+      ["✨ 状态不错啊", "你也是，一起加油"],
+      ["📋 刚复盘完", "👍 辛苦了"],
+      ["🚶 活动活动筋骨", "久坐伤身，同意"],
+      ["👋 路过打个招呼", "👋 好嘞，回头聊"],
+    ];
+    const greetLinesFor = (a: Rig, b: Rig): { rig: Rig; text: string; delay: number }[] => {
+      if (a.key === "muse") {
+        return [
+          { rig: a, text: `👋 ${b.name}，进度咋样？`, delay: 0 },
+          { rig: b, text: "🫡 一切正常", delay: 1.15 },
+        ];
+      }
+      if (b.key === "muse") {
+        return [
+          { rig: a, text: "🫡 总经理好", delay: 0 },
+          { rig: b, text: `👋 ${a.name}，辛苦了`, delay: 1.15 },
+        ];
+      }
+      const pair = GREET_PAIRS[Math.floor(Math.random() * GREET_PAIRS.length)]!;
+      return [
+        { rig: a, text: pair[0].replace("{b}", b.name), delay: 0 },
+        { rig: b, text: pair[1], delay: 1.15 },
+      ];
+    };
+    /* 主动串门：闲时走过去找同事碰头（递咖啡/请教/庆祝），到了再真实招呼 */
+    interface PendingSocial { aKey: string; bKey: string; kind: number; expires: number }
+    let pendingSocial: PendingSocial | null = null;
+    let nextSocialAt = 9;
+    let nextSelfCheckAt = 17;
+    const SOCIAL_KINDS: { label: string; lines: (a: Rig, b: Rig) => { rig: Rig; text: string; delay: number }[] }[] = [
+      {
+        label: "递咖啡",
+        lines: (a, b) => [
+          { rig: a, text: `☕ ${b.name}，给你带了咖啡`, delay: 0 },
+          { rig: b, text: "谢谢！正需要", delay: 1.3 },
+          { rig: a, text: "✨ 继续加油", delay: 2.6 },
+        ],
+      },
+      {
+        label: "请教问题",
+        lines: (a, b) => [
+          { rig: a, text: `🙋 ${b.name}，请教个问题`, delay: 0 },
+          { rig: b, text: "说，我听着呢", delay: 1.3 },
+          { rig: a, text: "👍 懂了，谢啦", delay: 2.8 },
+        ],
+      },
+      {
+        label: "庆祝一下",
+        lines: (a, b) => [
+          { rig: a, text: "🎉 刚搞定一单！", delay: 0 },
+          { rig: b, text: "🎉 太强了！", delay: 1.2 },
+          { rig: a, text: "✨ 一起进化", delay: 2.5 },
+        ],
+      },
+      {
+        label: "对齐进度",
+        lines: (a, b) => [
+          { rig: a, text: `📋 ${b.name}，对齐下进度`, delay: 0 },
+          { rig: b, text: "好，我这边顺利", delay: 1.3 },
+          { rig: a, text: "👌 那就稳了", delay: 2.6 },
+        ],
+      },
+    ];
+    const updateEncounters = (now: number) => {
+      const rigList = [...rigs.values()];
+      // 进行中的招呼：到点说话 / 结束恢复 / 状态被派活打断则立刻散场
+      for (let i = activeGreets.length - 1; i >= 0; i--) {
+        const greet = activeGreets[i]!;
+        const interrupted = greet.parts.some((rig) =>
+          rig.category === "desk" || rig.category === "rest" || rig.category === "summon");
+        for (const line of greet.lines) {
+          if (!line.done && now >= line.at && !interrupted) {
+            line.done = true;
+            setBubble(line.rig, line.text);
+          }
+        }
+        if (interrupted || now >= greet.until) {
+          for (const rig of greet.parts) {
+            if (rig.greetUntil <= greet.until) restoreAfterGreet(rig);
+          }
+          activeGreets.splice(i, 1);
+        }
+      }
+      // 成员相遇：走近自动停下招呼
+      if (activeGreets.length < 2) {
+        outer: for (let i = 0; i < rigList.length; i++) {
+          for (let j = i + 1; j < rigList.length; j++) {
+            const a = rigList[i]!;
+            const b = rigList[j]!;
+            if (a.category !== "leisure" || b.category !== "leisure") continue;
+            if (now < a.greetUntil || now < b.greetUntil) continue;
+            if (a.targetPose === "treadmill" || b.targetPose === "treadmill") continue;
+            if (Math.abs(a.root.position.y - b.root.position.y) > 0.4) continue;
+            const dist = Math.hypot(
+              a.root.position.x - b.root.position.x,
+              a.root.position.z - b.root.position.z,
+            );
+            if (dist < 0.7 || dist > 1.55) continue;
+            const bothActing = a.phaseState === "acting" && b.phaseState === "acting";
+            if (bothActing && (a.seated || b.seated)) continue;
+            const key = pairKeyOf(a.key, b.key);
+            if (now < (pairCooldown.get(key) ?? 0)) continue;
+            pairCooldown.set(key, now + 50);
+            const first = a.phaseState === "walking" ? a : b;
+            const second = first === a ? b : a;
+            startGreet([first, second], greetLinesFor(first, second), 2.6, now);
+            break outer;
+          }
+        }
+      }
+      // 串门调度
+      if (pendingSocial) {
+        const a = rigs.get(pendingSocial.aKey);
+        const b = rigs.get(pendingSocial.bKey);
+        if (!a || !b || now > pendingSocial.expires
+          || a.category !== "leisure" || b.category !== "leisure") {
+          pendingSocial = null;
+        } else if (a.phaseState === "acting" && now >= a.greetUntil && now >= b.greetUntil) {
+          const dist = Math.hypot(
+            a.root.position.x - b.root.position.x,
+            a.root.position.z - b.root.position.z,
+          );
+          if (dist < 1.7) {
+            const kind = SOCIAL_KINDS[pendingSocial.kind]!;
+            pairCooldown.set(pairKeyOf(a.key, b.key), now + 50);
+            startGreet([a, b], kind.lines(a, b), 4.2, now);
+            spawnBurst(
+              a.root.position.clone().add(new THREE.Vector3(0, 1.6, 0)),
+              [a.color, b.color, "#f0cf82"], 10, true,
+            );
+            pendingSocial = null;
+          } else {
+            // 对方挪窝了，这趟作罢，自己找个地方待着
+            pendingSocial = null;
+            chooseLeisure(a);
+          }
+        }
+      } else if (now >= nextSocialAt && activeGreets.length < 2) {
+        nextSocialAt = now + 15 + Math.random() * 9;
+        const idle = rigList.filter((r) =>
+          r.category === "leisure" && now >= r.greetUntil
+          && r.targetPose !== "treadmill" && r.root.position.y < 0.4);
+        const hosts = idle.filter((r) =>
+          r.phaseState === "acting" && r.targetPose !== "stretch"
+          && !rigList.some((o) => o !== r && o.label.startsWith(`去和 ${r.name}`)));
+        if (idle.length >= 2 && hosts.length >= 1) {
+          const b = hosts[Math.floor(Math.random() * hosts.length)]!;
+          const guests = idle.filter((r) => r !== b
+            && Math.hypot(r.root.position.x - b.root.position.x,
+              r.root.position.z - b.root.position.z) > 2.1);
+          if (guests.length > 0) {
+            const a = guests[Math.floor(Math.random() * guests.length)]!;
+            const kind = Math.floor(Math.random() * SOCIAL_KINDS.length);
+            const dx = a.root.position.x - b.root.position.x;
+            const dz = a.root.position.z - b.root.position.z;
+            const len = Math.hypot(dx, dz) || 1;
+            const spot: Spot = {
+              id: `social-${a.key}`,
+              x: clamp(b.root.position.x + (dx / len) * 0.95, -activeScene.bounds.x, activeScene.bounds.x),
+              z: clamp(b.root.position.z + (dz / len) * 0.95, activeScene.bounds.zMin, activeScene.bounds.zMax),
+              heading: Math.atan2(-dx, -dz), pose: "talk",
+              label: `去和 ${b.name} ${SOCIAL_KINDS[kind]!.label}`,
+              bubble: "🚶 串门去", walkLabel: "串门", weight: 1,
+            };
+            pendingSocial = { aKey: a.key, bKey: b.key, kind, expires: now + 26 };
+            goTo(a, spot, "leisure");
+            a.label = spot.label;
+            publishActivities();
+          }
+        }
+      }
+      // 全员自检轮转：整理仪容、确认状态（自主进化，细节自己修）
+      if (now >= nextSelfCheckAt) {
+        nextSelfCheckAt = now + 38 + Math.random() * 16;
+        const candidate = rigList.find((r) =>
+          r.category === "leisure" && r.phaseState === "acting" && !r.seated
+          && now >= r.greetUntil && r.targetPose !== "treadmill" && r.targetPose !== "stretch");
+        if (candidate) {
+          startGreet([candidate],
+            [{ rig: candidate, text: "✨ 自检完成，状态拉满", delay: 0 }], 2.2, now);
+        }
+      }
+      if (activeScene.id !== "office") return;
+      // 鱼鱼迎宾：有人走近主动招呼；闲逛的成员停下回礼，忙碌的只点头气泡
+      for (const rig of rigList) {
+        if (rig.root.position.y > 0.4 || now < rig.greetUntil) continue;
+        for (const fish of fishCrew) {
+          if (now < fish.nextGreetAt) continue;
+          const dist = Math.hypot(
+            rig.root.position.x - fish.root.position.x,
+            rig.root.position.z - fish.root.position.z,
+          );
+          if (dist > 1.9) continue;
+          const key = pairKeyOf(rig.key, fish.spec.key);
+          if (now < (pairCooldown.get(key) ?? 0)) continue;
+          pairCooldown.set(key, now + 60);
+          fish.nextGreetAt = now + 7;
+          fish.reactUntil = now + 0.9;
+          setPetBubble(fish, `👋 ${rig.name}好！`, fish.spec.height + 0.68, now + 2.6);
+          if (rig.category === "leisure" && rig.phaseState === "walking") {
+            startGreet([rig],
+              [{ rig, text: `👋 ${fish.spec.name}好`, delay: 0.5 }], 1.9, now);
+            rig.greetHeading = faceHeading(rig, fish.root.position);
+          } else if (rig.category === "desk") {
+            setBubble(rig, "👋");
+            rig.reactUntil = now + 1.6;
+          }
+          break;
+        }
+      }
+      // 熊哥巡逻见人：停下、侧身让路、敬礼；成员回个招呼
+      for (const rig of rigList) {
+        if (rig.root.position.y > 0.4) continue;
+        const dist = Math.hypot(
+          rig.root.position.x - bear.root.position.x,
+          rig.root.position.z - bear.root.position.z,
+        );
+        if (dist > 1.55) continue;
+        const key = pairKeyOf(rig.key, BEAR_INFO.key);
+        if (now < (pairCooldown.get(key) ?? 0)) continue;
+        pairCooldown.set(key, now + 45);
+        bear.state = "pause";
+        bear.timer = Math.max(bear.timer, 2.4);
+        bear.saluteUntil = now + 1.8;
+        // 侧身让开半步，不挡路
+        const awayX = bear.root.position.x - rig.root.position.x;
+        const awayZ = bear.root.position.z - rig.root.position.z;
+        const len = Math.hypot(awayX, awayZ) || 1;
+        bear.target.set(
+          clamp(bear.root.position.x + (awayX / len) * 0.55, -5.2, 5.95), 0,
+          clamp(bear.root.position.z + (awayZ / len) * 0.55, -1.5, 4.05),
+        );
+        bear.root.rotation.y = Math.atan2(-awayX, -awayZ);
+        setPetBubble(bear, "🐻 您先请", 2.72, now + 2.4);
+        if (rig.category === "leisure" && rig.phaseState === "walking" && now >= rig.greetUntil) {
+          startGreet([rig], [{ rig, text: "👋 熊哥，辛苦了", delay: 0.4 }], 1.9, now);
+          rig.greetHeading = faceHeading(rig, bear.root.position);
+        }
+        break;
+      }
     };
 
     // 初始落位
@@ -3299,7 +3618,7 @@ export function Office3D({
           chairman.bubble = pillSprite("董事长在此，说吧", {
             bg: "rgba(255,253,244,0.97)", fg: "#24473a", fontPx: 34, height: 0.33,
           });
-          chairman.bubble.position.y = 2.2;
+          chairman.bubble.position.y = 2.34;
           chairman.root.add(chairman.bubble);
           setClip(chairman.rig, "Talk", { loop: true, timeScale: 1 });
         }
@@ -3313,9 +3632,9 @@ export function Office3D({
         playTone("fish");
         fish.reactUntil = elapsed + 0.9;
         const line = pickLine(fish.spec.lines);
-        setPetBubble(fish, `🐟 ${fish.spec.name}`, fish.spec.height + 0.55, elapsed + 2.8);
+        setPetBubble(fish, `🐟 ${fish.spec.name}`, fish.spec.height + 0.68, elapsed + 2.8);
         spawnBurst(
-          fish.root.position.clone().add(new THREE.Vector3(0, fish.spec.height * 0.85, 0.15)),
+          fish.root.position.clone().add(new THREE.Vector3(0, fish.spec.height * 0.62, 0.15)),
           [fish.spec.body, "#7dd3fc", "#ffffff"], 16, true,
         );
         spawnRipple(fish.root.position, fish.spec.body);
@@ -3323,7 +3642,7 @@ export function Office3D({
         return;
       }
       if (tapKind === "bear") {
-        focusOn(bear.root.position.clone().add(new THREE.Vector3(0, 1.2, 0)), true);
+        focusOn(bear.root.position.clone().add(new THREE.Vector3(0, 0.95, 0)), true);
         playTone("bear");
         bear.reactUntil = elapsed + 1.6;
         bear.state = "pause";
@@ -3335,7 +3654,7 @@ export function Office3D({
         const line = pickLine(BEAR_INFO.lines);
         setPetBubble(bear, "🐻 吼！熊哥在此", 2.72, elapsed + 2.8);
         spawnBurst(
-          bear.root.position.clone().add(new THREE.Vector3(0, 1.9, 0)),
+          bear.root.position.clone().add(new THREE.Vector3(0, 1.5, 0)),
           ["#e3b83c", "#c8553d", "#ffffff"], 16, true,
         );
         spawnRipple(bear.root.position, "#e3b83c");
@@ -3366,7 +3685,10 @@ export function Office3D({
         spawnBurst(floorHit.clone().add(new THREE.Vector3(0, 0.18, 0)), ["#a8bc99", "#f0cf82"], 7);
         if (activeScene.id === "office"
           && Math.abs(floorHit.x) < 6.5 && floorHit.z > -2.3 && floorHit.z < 4.65) {
-          bear.target.set(clamp(floorHit.x, -5.6, 5.9), 0, clamp(floorHit.z, -1.9, 3.9));
+          bear.target.set(
+            clamp(floorHit.x, floorHit.z > 3.6 ? -3.1 : -5.2, 5.9), 0,
+            clamp(floorHit.z, -1.5, 4.05),
+          );
           bear.state = "walk";
           setPetBubble(bear, "🐻 熊哥来了", 2.72, elapsed + 2.2);
         }
@@ -3413,6 +3735,9 @@ export function Office3D({
       for (const entry of extras.pointLights) entry.light.visible = isOffice;
       beachGroup.visible = !isOffice && beachState === "ready";
       chairman.root.position.set(def.chairmanPos.x, def.chairmanPos.y, def.chairmanPos.z);
+      activeGreets.length = 0;
+      pendingSocial = null;
+      for (const rig of rigs.values()) { rig.greetUntil = 0; rig.bubbleLift = 0.36; }
       claimed.clear();
       for (const rig of rigs.values()) {
         const status = stateRef.current.members.find((m) => m.key === rig.key)?.status ?? "idle";
@@ -3498,7 +3823,6 @@ export function Office3D({
       { threshold: 0.02 },
     );
     visibilityObserver.observe(mount);
-    const headWorld = new THREE.Vector3();
     const animate = () => {
       raf = requestAnimationFrame(animate);
       rafParity += 1;
@@ -3549,8 +3873,10 @@ export function Office3D({
           }
         }
 
-        /* 移动 */
-        if (rig.phaseState === "walking" && rig.path.length > 0) {
+        /* 移动（打招呼时先停下，转身面向对方） */
+        if (t < rig.greetUntil) {
+          rig.root.rotation.y = dampAngle(rig.root.rotation.y, rig.greetHeading, 7, dt);
+        } else if (rig.phaseState === "walking" && rig.path.length > 0) {
           const target = rig.path[0]!;
           const dx = target.x - rig.root.position.x;
           const dz = target.z - rig.root.position.z;
@@ -3574,11 +3900,46 @@ export function Office3D({
               publishActivities();
             }
           } else {
-            const step = Math.min(dist, speed * dt);
-            rig.root.position.x += (dx / dist) * step;
-            rig.root.position.z += (dz / dist) * step;
+            /* 让路避让：迎面相遇减速 + 侧身错开，同向保持距离，
+               绕开同事/熊哥/鱼鱼迎宾角，绝不直接穿过去 */
+            let vx = dx / dist;
+            let vz = dz / dist;
+            let speedScale = 1;
+            const obstacles: { x: number; z: number; r: number }[] = [];
+            for (const other of rigs.values()) {
+              if (other !== rig && Math.abs(other.root.position.y - rig.root.position.y) < 0.4) {
+                obstacles.push({ x: other.root.position.x, z: other.root.position.z, r: 1.05 });
+              }
+            }
+            if (activeScene.id === "office" && rig.root.position.y < 0.4) {
+              obstacles.push({ x: bear.root.position.x, z: bear.root.position.z, r: 1.0 });
+              for (const fish of fishCrew) {
+                obstacles.push({ x: fish.root.position.x, z: fish.root.position.z, r: 0.62 });
+              }
+            }
+            for (const ob of obstacles) {
+              const ox = rig.root.position.x - ob.x;
+              const oz = rig.root.position.z - ob.z;
+              const od = Math.hypot(ox, oz);
+              if (od > 0.001 && od < ob.r) {
+                const push = ((ob.r - od) / ob.r) * 1.9;
+                vx += (ox / od) * push;
+                vz += (oz / od) * push;
+                const ahead = (-ox / od) * (dx / dist) + (-oz / od) * (dz / dist);
+                if (ahead > 0.45) {
+                  // 正前方有人：先减速让行，闲逛的让赶路的
+                  const yieldMore = rig.category === "leisure" ? 0.3 : 0.55;
+                  speedScale = Math.min(speedScale,
+                    clamp((od - 0.45) / 0.7, yieldMore, 1));
+                }
+              }
+            }
+            const vlen = Math.hypot(vx, vz) || 1;
+            const step = Math.min(dist, speed * speedScale * dt);
+            rig.root.position.x += (vx / vlen) * step;
+            rig.root.position.z += (vz / vlen) * step;
             rig.root.position.y += (target.y - rig.root.position.y) * Math.min(1, step / dist);
-            rig.root.rotation.y = dampAngle(rig.root.rotation.y, Math.atan2(dx, dz), 9, dt);
+            rig.root.rotation.y = dampAngle(rig.root.rotation.y, Math.atan2(vx, vz), 9, dt);
           }
         } else if (rig.phaseState === "acting") {
           rig.root.rotation.y = dampAngle(rig.root.rotation.y, rig.finalHeading, 5, dt);
@@ -3637,10 +3998,10 @@ export function Office3D({
         rig.mixer?.update(dt * amp + dt * (1 - amp) * 0.4);
         const acting = rig.phaseState === "acting";
         rig.book.visible = acting && (rig.targetPose === "read" || rig.targetPose === "sofaRead" || rig.targetPose === "pod");
-        const plateY = rig.seated && acting ? 1.5 : 1.95;
+        const plateY = rig.seated && acting ? 1.78 : 1.95;
         rig.nameplate.position.y = damp(rig.nameplate.position.y, plateY, 6, dt);
         if (rig.bubble) {
-          rig.bubble.position.y = rig.nameplate.position.y + 0.36 + Math.sin(t * 2.1 + rig.phase) * 0.03 * amp;
+          rig.bubble.position.y = rig.nameplate.position.y + rig.bubbleLift + Math.sin(t * 2.1 + rig.phase) * 0.03 * amp;
         }
         const isSelected = rig.key === selected;
         rig.ring.material.color.set(STATUS_COLOR[status]);
@@ -3651,22 +4012,33 @@ export function Office3D({
         rig.disc.scale.setScalar(pulse);
       }
 
-      /* 角色间轻微避让 */
+      /* 个人空间：不重叠不穿模（坐着的人不动，走动的人绕开） */
       const rigList = [...rigs.values()];
       for (let i = 0; i < rigList.length; i++) {
         for (let j = i + 1; j < rigList.length; j++) {
           const a = rigList[i]!;
           const b = rigList[j]!;
+          if (Math.abs(a.root.position.y - b.root.position.y) > 0.4) continue;
           const dx = b.root.position.x - a.root.position.x;
           const dz = b.root.position.z - a.root.position.z;
           const dist = Math.hypot(dx, dz);
-          if (dist > 0.001 && dist < 0.55) {
-            const push = ((0.55 - dist) / dist) * 0.35 * dt;
-            if (a.phaseState === "walking") { a.root.position.x -= dx * push; a.root.position.z -= dz * push; }
-            if (b.phaseState === "walking") { b.root.position.x += dx * push; b.root.position.z += dz * push; }
+          if (dist > 0.001 && dist < 0.62) {
+            const overlap = 0.62 - dist;
+            const aMoves = a.phaseState === "walking" && t >= a.greetUntil;
+            const bMoves = b.phaseState === "walking" && t >= b.greetUntil;
+            const share = aMoves && bMoves ? 0.5 : 1;
+            if (aMoves) {
+              a.root.position.x -= (dx / dist) * overlap * share;
+              a.root.position.z -= (dz / dist) * overlap * share;
+            }
+            if (bMoves) {
+              b.root.position.x += (dx / dist) * overlap * share;
+              b.root.position.z += (dz / dist) * overlap * share;
+            }
           }
         }
       }
+      updateEncounters(t);
 
       /* 快捷按钮召唤 Muse 上楼 */
       {
@@ -3702,11 +4074,53 @@ export function Office3D({
           chairman.bubble = pillSprite(text, {
             bg: "rgba(255,253,244,0.97)", fg: "#24473a", fontPx: 34, height: 0.33,
           });
-          chairman.bubble.position.y = 2.2;
+          chairman.bubble.position.y = 2.34;
           chairman.root.add(chairman.bubble);
           setClip(chairman.rig, "Talk", { loop: true, timeScale: 1 });
         }
-        const pointing = t < chairman.pointUntil || t < chairman.reactUntil;
+        /* 董事长主动互动：偶尔点名表扬干活的人，对方恭敬回应 */
+        if (t >= nextPraiseAt && t >= chairman.pointUntil && !chairman.bubble) {
+          nextPraiseAt = t + 40 + Math.random() * 18;
+          const busy = current.filter((m) => m.status === "working" || m.status === "thinking");
+          const pick = busy[Math.floor(Math.random() * busy.length)]
+            ?? current[Math.floor(Math.random() * current.length)];
+          if (pick) {
+            chairman.pointUntil = t + 3.4;
+            chairman.pointKey = pick.key;
+            chairman.bubble = pillSprite(`👍 ${pick.name}，干得不错`, {
+              bg: "rgba(255,253,244,0.97)", fg: "#24473a", fontPx: 34, height: 0.33,
+            });
+            chairman.bubble.position.y = 2.34;
+            chairman.root.add(chairman.bubble);
+            setClip(chairman.rig, "Talk", { loop: true, timeScale: 1 });
+            const rig = rigs.get(pick.key);
+            if (rig && t >= rig.greetUntil) {
+              setBubble(rig, "🫡 谢谢董事长");
+              rig.reactUntil = t + 3;
+            }
+          }
+        }
+        /* 自主进化：董事长定期自己扶正墨镜自检（细节自己修，不等提醒） */
+        if (t >= chairman.nextAdjustAt && t >= chairman.pointUntil && chairman.shades.visible) {
+          chairman.adjustUntil = t + 1.5;
+          chairman.nextAdjustAt = t + 34 + Math.random() * 20;
+          if (!chairman.bubble) {
+            chairman.bubble = pillSprite("😎 墨镜扶正，自检完成", {
+              bg: "rgba(255,253,244,0.97)", fg: "#24473a", fontPx: 34, height: 0.33,
+            });
+            chairman.bubble.position.y = 2.34;
+            chairman.root.add(chairman.bubble);
+          }
+        }
+        if (chairman.shades.visible) {
+          const adjusting = t < chairman.adjustUntil;
+          const dip = adjusting
+            ? Math.sin(((chairman.adjustUntil - t) / 1.5) * Math.PI) * 0.03 : 0;
+          chairman.shades.position.y = 0.12 - dip;
+          chairman.shades.rotation.x = dip * 1.6;
+        }
+        const pointing = t < chairman.pointUntil || t < chairman.reactUntil
+          || t < chairman.adjustUntil;
         if (!pointing && chairman.bubble) {
           chairman.root.remove(chairman.bubble);
           (chairman.bubble.material as THREE.SpriteMaterial).map?.dispose();
@@ -3726,13 +4140,10 @@ export function Office3D({
         }
         chairman.root.rotation.y = dampAngle(chairman.root.rotation.y, headingTarget, 4.5, dt);
         chairman.rig.mixer?.update(dt);
-        // 墨镜贴合头部
-        if (chairman.rig.headBone && chairman.shades.visible) {
-          chairman.rig.headBone.getWorldPosition(headWorld);
-          chairman.rig.root.worldToLocal(headWorld);
-          chairman.shades.position.set(headWorld.x, headWorld.y + 0.06, headWorld.z);
-        }
-        if (chairman.bubble) chairman.bubble.position.y = 2.2 + Math.sin(t * 2.4) * 0.03 * amp;
+        // 发话时起身走出老板椅一步，不穿椅子；喝茶时坐回去
+        const talkZ = chairman.rig.currentClip === "Talk" ? 0.38 : 0.02;
+        chairman.rig.root.position.z = damp(chairman.rig.root.position.z, talkZ, 3.2, dt);
+        if (chairman.bubble) chairman.bubble.position.y = 2.34 + Math.sin(t * 2.4) * 0.03 * amp;
         for (const puff of chairman.steam) {
           const seed = puff.userData.seed as number;
           const cycle = (t * 0.35 + seed) % 1;
@@ -3757,7 +4168,7 @@ export function Office3D({
         const blink = (t * 0.45 + fish.phase) % 3.4 < 0.09 ? 0.12 : 1;
         for (const eye of fish.eyes) eye.scale.y = damp(eye.scale.y, blink, 26, dt);
         if (fish.bubble && t >= fish.bubbleUntil) clearPetBubble(fish);
-        if (fish.bubble) fish.bubble.position.y = fish.spec.height + 0.55 + Math.sin(t * 2.6 + fish.phase) * 0.03 * amp;
+        if (fish.bubble) fish.bubble.position.y = fish.spec.height + 0.68 + Math.sin(t * 2.6 + fish.phase) * 0.03 * amp;
       }
 
       /* 熊哥巡逻：走走停停，点击秀肌肉 */
@@ -3771,15 +4182,44 @@ export function Office3D({
             bear.state = "pause";
             bear.timer = 3 + Math.random() * 5;
           } else {
-            const speed = 0.78 * (reduced ? 0.7 : 1);
-            bear.root.position.x += (dx / dist) * Math.min(dist, speed * dt);
-            bear.root.position.z += (dz / dist) * Math.min(dist, speed * dt);
-            bear.root.rotation.y = dampAngle(bear.root.rotation.y, Math.atan2(dx, dz), 5, dt);
-            bear.phase += dt * 6.4;
+            // 巡逻避人：前方有人减速绕开，不撞人不穿人
+            let vx = dx / dist;
+            let vz = dz / dist;
+            let speedScale = 1;
+            for (const rig of rigs.values()) {
+              if (rig.root.position.y > 0.4) continue;
+              const ox = bear.root.position.x - rig.root.position.x;
+              const oz = bear.root.position.z - rig.root.position.z;
+              const od = Math.hypot(ox, oz);
+              if (od > 0.001 && od < 1.15) {
+                const push = ((1.15 - od) / 1.15) * 2.1;
+                vx += (ox / od) * push;
+                vz += (oz / od) * push;
+                const ahead = (-ox / od) * (dx / dist) + (-oz / od) * (dz / dist);
+                if (ahead > 0.4) speedScale = Math.min(speedScale, clamp((od - 0.5) / 0.7, 0.25, 1));
+              }
+            }
+            const vlen = Math.hypot(vx, vz) || 1;
+            const speed = 0.72 * speedScale * (reduced ? 0.7 : 1);
+            bear.root.position.x += (vx / vlen) * Math.min(dist, speed * dt);
+            bear.root.position.z += (vz / vlen) * Math.min(dist, speed * dt);
+            bear.root.rotation.y = dampAngle(bear.root.rotation.y, Math.atan2(vx, vz), 5, dt);
+            bear.phase += dt * 6.4 * speedScale;
           }
         } else if (!reacting) {
+          // 让路侧步：敬礼期间往旁边挪开，不挡道
+          if (t < bear.saluteUntil) {
+            const dx = bear.target.x - bear.root.position.x;
+            const dz = bear.target.z - bear.root.position.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist > 0.05) {
+              const step = Math.min(dist, 0.55 * dt);
+              bear.root.position.x += (dx / dist) * step;
+              bear.root.position.z += (dz / dist) * step;
+            }
+          }
           bear.timer -= dt;
-          if (bear.timer <= 0) {
+          if (bear.timer <= 0 && t >= bear.saluteUntil) {
             const [wx, wz] = BEAR_WAYPOINTS[Math.floor(Math.random() * BEAR_WAYPOINTS.length)]!;
             bear.target.set(wx, 0, wz);
             bear.state = "walk";
@@ -3790,12 +4230,22 @@ export function Office3D({
         bear.body.rotation.z = walking ? Math.sin(bear.phase) * 0.045 * amp : 0;
         const armSwing = walking ? Math.sin(bear.phase) * 0.5 * amp : Math.sin(t * 1.3) * 0.05 * amp;
         const flex = reacting ? 2.35 : 0;
+        const saluting = !reacting && t < bear.saluteUntil;
+        /* 自主进化：熊哥停下时自己扶正墨镜 */
+        if (!reacting && bear.state === "pause" && t >= bear.nextAdjustAt && t >= bear.saluteUntil) {
+          bear.saluteUntil = t + 1.3;
+          bear.nextAdjustAt = t + 42 + Math.random() * 20;
+          setPetBubble(bear, "😎 墨镜扶正", 2.72, t + 2);
+        }
+        bear.shades.position.y = damp(bear.shades.position.y, saluting ? 0.075 : 0.1, 7, dt);
         bear.armL.rotation.x = damp(bear.armL.rotation.x, reacting ? -0.4 : armSwing, 9, dt);
-        bear.armR.rotation.x = damp(bear.armR.rotation.x, reacting ? -0.4 : -armSwing, 9, dt);
+        bear.armR.rotation.x = damp(bear.armR.rotation.x,
+          reacting ? -0.4 : saluting ? -2.35 : -armSwing, 9, dt);
         bear.armL.rotation.z = damp(bear.armL.rotation.z, reacting ? -flex : -0.24, 9, dt);
-        bear.armR.rotation.z = damp(bear.armR.rotation.z, reacting ? flex : 0.24, 9, dt);
-        bear.head.rotation.y = Math.sin(t * 0.7) * 0.16 * amp;
-        bear.head.rotation.x = reacting ? -0.22 : 0;
+        bear.armR.rotation.z = damp(bear.armR.rotation.z,
+          reacting ? flex : saluting ? 0.55 : 0.24, 9, dt);
+        bear.head.rotation.y = saluting ? 0 : Math.sin(t * 0.7) * 0.16 * amp;
+        bear.head.rotation.x = reacting ? -0.22 : saluting ? 0.14 : 0;
         if (bear.bubble && t >= bear.bubbleUntil) clearPetBubble(bear);
         if (bear.bubble) bear.bubble.position.y = 2.72 + Math.sin(t * 2.4) * 0.03 * amp;
       }
