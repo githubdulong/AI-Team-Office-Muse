@@ -9,6 +9,7 @@ import xiaoheiModel from "./assets/models/xiaohei.glb";
 import codexModel from "./assets/models/codex.glb";
 import minisModel from "./assets/models/minis.glb";
 import chairmanModel from "./assets/models/chairman.glb";
+import beachModel from "./assets/models/beach.glb";
 
 export type MemberStatus = "idle" | "thinking" | "working" | "rest";
 export type SceneTheme = "day" | "night";
@@ -183,7 +184,8 @@ const INITIAL_SPOT: Record<string, string> = {
  * + 董事长与 Muse 听令位置 + 活动边界 + 相机。运行时点按钮即切换，
  * 角色按坐标表重新落位，派活/状态/动画逻辑与场景无关、不用改。
  * 度假场景模型：3dassets.dev「Beach Surf and Paddle Kit」整包 starter scene
- * （CC0 1.0，CDN 热链，4.1 MB，208k tris），董事长 2026-12-24 指定接入。
+ * （CC0 1.0，4.1 MB，208k tris；字节已下载进 assets/models/beach.glb 自有存储，
+ * 来源 https://cdn.3dassets.dev/assets/39465/v1/model.glb），董事长 2026-12-24 指定接入。
  */
 export type SceneId = "office" | "beach";
 
@@ -237,8 +239,8 @@ export const SCENE_REGISTRY: SceneDef[] = [
   },
   {
     id: "beach", label: "海滩度假", emoji: "🏖️",
-    // 3dassets.dev Beach Surf and Paddle Kit starter scene（CC0，CDN 永久直链）
-    glbUrl: "https://cdn.3dassets.dev/assets/39465/v1/model.glb",
+    // 3dassets.dev Beach Surf and Paddle Kit starter scene（CC0，本地自有字节）
+    glbUrl: beachModel,
     glbScale: 0.55, glbY: -0.16,
     deskX: { xiaohong: -5.3, xiaohei: -2.65, muse: 0, codex: 2.65, minis: 5.3 },
     deskZ: -0.55, workLabel: "沙滩工位",
@@ -3259,7 +3261,7 @@ export function Office3D({
           // 加载失败不留空场：办公室环境先顶上，并明说
           if (activeScene.id === def.id) {
             for (const obj of officeObjects) obj.visible = true;
-            setSceneLoad("⚠️ 度假场景模型加载失败（网络/CDN），已暂显办公室，点「办公室」再切回可重试");
+            setSceneLoad("⚠️ 度假场景模型加载失败，已暂显办公室，点「办公室」再切回可重试");
             beachState = "idle";
           }
         });
