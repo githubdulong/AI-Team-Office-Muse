@@ -313,6 +313,11 @@ async function loadState(ctx: Ctx) {
         settingMap.get("themeMode") === "day" ? ("day" as const)
         : settingMap.get("themeMode") === "night" ? ("night" as const)
         : ("auto" as const),
+      viewMode: settingMap.get("viewMode") === "patrol" ? ("patrol" as const) : ("panorama" as const),
+      selectedKey: settingMap.get("selectedKey") ?? "muse",
+      tab: (["team", "dispatch", "standard", "prompt"] as const).includes(
+        settingMap.get("tab") as "team",
+      ) ? (settingMap.get("tab") as "team" | "dispatch" | "standard" | "prompt") : ("team" as const),
     },
     members: memberRows.map((m) => ({
       key: m.key,
@@ -348,6 +353,9 @@ const stateResponse = z.object({
   settings: z.object({
     scene: z.enum(["office", "beach"]),
     themeMode: z.enum(["auto", "day", "night"]),
+    viewMode: z.enum(["panorama", "patrol"]),
+    selectedKey: z.string(),
+    tab: z.enum(["team", "dispatch", "standard", "prompt"]),
   }),
 });
 
@@ -567,10 +575,13 @@ export const Actions = {
   }),
 
   saveSetting: defineAction({
-    description: "保存界面设置到服务端（场景 office/beach、明暗 auto/day/night），重开不丢，不靠浏览器缓存。",
+    description: "保存界面设置到服务端（场景/明暗/全景跟随/选中成员/页签），刷新隔天重开不还原，不靠浏览器缓存。",
     request: z.object({
       scene: z.enum(["office", "beach"]).optional(),
       themeMode: z.enum(["auto", "day", "night"]).optional(),
+      viewMode: z.enum(["panorama", "patrol"]).optional(),
+      selectedKey: z.string().min(1).max(32).optional(),
+      tab: z.enum(["team", "dispatch", "standard", "prompt"]).optional(),
     }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {
@@ -578,6 +589,9 @@ export const Actions = {
       const entries: [string, string][] = [];
       if (args.scene) entries.push(["scene", args.scene]);
       if (args.themeMode) entries.push(["themeMode", args.themeMode]);
+      if (args.viewMode) entries.push(["viewMode", args.viewMode]);
+      if (args.selectedKey) entries.push(["selectedKey", args.selectedKey]);
+      if (args.tab) entries.push(["tab", args.tab]);
       for (const [key, value] of entries) {
         await db
           .insert(schema.settings)

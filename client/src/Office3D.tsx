@@ -8,7 +8,6 @@ import xiaohongModel from "./assets/models/xiaohong.glb";
 import xiaoheiModel from "./assets/models/xiaohei.glb";
 import codexModel from "./assets/models/codex.glb";
 import minisModel from "./assets/models/minis.glb";
-import chairmanModel from "./assets/models/chairman.glb";
 import beachModel from "./assets/models/beach.glb";
 import {
   findPath, resolveCollision, segmentBlocked,
@@ -39,7 +38,6 @@ const MODEL_URL: Record<string, string> = {
   xiaohei: xiaoheiModel,
   codex: codexModel,
   minis: minisModel,
-  chairman: chairmanModel,
 };
 
 const STATUS_COLOR: Record<MemberStatus, string> = {
@@ -134,7 +132,6 @@ const CHAIR_Z = -1.6;
 // 二楼与楼梯（左侧楼梯上下）
 export const FLOOR2_Y = 2.25;
 const STAIR_X = -6.0;
-const STAIR_BASE = { x: STAIR_X, y: 0, z: 1.45 };
 const STAIR_TOP = { x: STAIR_X, y: FLOOR2_Y, z: -2.8 };
 const CHAIRMAN_POS = { x: -2.45, y: FLOOR2_Y, z: -3.88 };
 const MUSE_UPSTAIRS = { x: -2.45, y: FLOOR2_Y, z: -3.02 };
@@ -265,7 +262,7 @@ export const SCENE_REGISTRY: SceneDef[] = [
       walkLabel: "去董事长面前", weight: 1,
     },
     bounds: { x: 6.6, zMin: -3.4, zMax: 3.1 },
-    camTarget: [0, 0.9, 0], radiusScale: 1.28,
+    camTarget: [0, 0.9, 0], radiusScale: 1.18,
   },
 ];
 
@@ -327,7 +324,7 @@ function pillSprite(text: string, opts: { bg: string; fg: string; dot?: string; 
   const pad = 24;
   const measure = document.createElement("canvas").getContext("2d");
   if (!measure) return new THREE.Sprite();
-  measure.font = `700 ${fontPx}px "PingFang SC", system-ui, sans-serif`;
+  measure.font = `600 ${fontPx}px "PingFang SC", system-ui, sans-serif`;
   const textW = Math.ceil(measure.measureText(text).width);
   const dotW = opts.dot ? fontPx * 0.72 : 0;
   const canvas = document.createElement("canvas");
@@ -335,7 +332,7 @@ function pillSprite(text: string, opts: { bg: string; fg: string; dot?: string; 
   canvas.height = fontPx + pad * 1.25;
   const c = canvas.getContext("2d");
   if (!c) return new THREE.Sprite();
-  c.shadowColor = "rgba(37,65,56,0.28)";
+  c.shadowColor = "rgba(38,42,48,0.28)";
   c.shadowBlur = 10;
   c.shadowOffsetY = 3;
   c.beginPath();
@@ -351,7 +348,7 @@ function pillSprite(text: string, opts: { bg: string; fg: string; dot?: string; 
     c.fill();
     tx += dotW / 2;
   }
-  c.font = `700 ${fontPx}px "PingFang SC", system-ui, sans-serif`;
+  c.font = `600 ${fontPx}px "PingFang SC", system-ui, sans-serif`;
   c.fillStyle = opts.fg;
   c.textAlign = "center";
   c.textBaseline = "middle";
@@ -404,6 +401,9 @@ interface Rig {
   actTimer: number;
   label: string;
   wanderLeft: number;
+  stuckTimer: number;
+  stuckAnchor: { x: number; z: number };
+  stuckCount: number;
 }
 
 const MODEL_SCALE = 0.92;
@@ -479,7 +479,7 @@ function buildRig(member: OfficeMember): Rig {
   root.add(disc);
 
   const nameplate = pillSprite(member.name, {
-    bg: "rgba(255,253,244,0.94)", fg: "#254138", dot: member.color, fontPx: 36, height: 0.27,
+    bg: "rgba(255,253,244,0.94)", fg: "#31363f", dot: member.color, fontPx: 32, height: 0.24,
   });
   nameplate.position.y = 1.95;
   root.add(nameplate);
@@ -509,6 +509,7 @@ function buildRig(member: OfficeMember): Rig {
     category: "none", phaseState: "acting", path: [],
     targetSpot: null, targetPose: "stand", finalHeading: 0,
     actTimer: 8, label: "待命中", wanderLeft: 0,
+    stuckTimer: 0, stuckAnchor: { x: 0, z: 0 }, stuckCount: 0,
   };
 }
 
@@ -567,6 +568,7 @@ interface ChairmanRig {
   root: THREE.Group;
   rig: Rig;
   shades: THREE.Group;
+  shin: { group: THREE.Group; head: THREE.Group; armL: THREE.Group; armR: THREE.Group };
   steam: THREE.Mesh[];
   bubble: THREE.Sprite | null;
   reactUntil: number;
@@ -585,12 +587,12 @@ function buildChairman(scene: THREE.Scene): ChairmanRig {
 
   // 深绿金边地毯
   const rugDisc = new THREE.Mesh(new THREE.CircleGeometry(1.02, 44),
-    new THREE.MeshStandardMaterial({ color: "#24473a", roughness: 0.95 }));
+    new THREE.MeshStandardMaterial({ color: "#2e333b", roughness: 0.95 }));
   rugDisc.rotation.x = -Math.PI / 2;
   rugDisc.position.y = 0.035;
   rugDisc.receiveShadow = true;
   const rugRing = new THREE.Mesh(new THREE.TorusGeometry(0.99, 0.022, 10, 56),
-    new THREE.MeshBasicMaterial({ color: "#c9a355" }));
+    new THREE.MeshBasicMaterial({ color: "#a08c5f" }));
   rugRing.rotation.x = Math.PI / 2;
   rugRing.position.y = 0.04;
   root.add(rugDisc, rugRing);
@@ -598,7 +600,7 @@ function buildChairman(scene: THREE.Scene): ChairmanRig {
   // 老板椅：高背皮椅 + 黄铜五星脚（座高贴合模型坐姿）
   const leather = std("#2e2119", 0.55);
   const leatherLight = std("#453325", 0.6);
-  const brass = std("#c9a355", 0.32, 0.8);
+  const brass = std("#a08c5f", 0.32, 0.8);
   const chair = new THREE.Group();
   chair.position.z = -0.1;
   const seat = rbox(0.8, 0.16, 0.74, 0.07, leather);
@@ -642,7 +644,7 @@ function buildChairman(scene: THREE.Scene): ChairmanRig {
   root.add(chair);
 
   // 董事长本人（骨骼模型，坐老板椅喝茶；派指令时 Talk 手势指人）
-  const rig = buildRig({ key: "chairman", name: "董事长 MuTu", color: "#c9a355", status: "idle" });
+  const rig = buildRig({ key: "chairman", name: "董事长 MuTu", color: "#a08c5f", status: "idle" });
   rig.root.position.set(0, 0.02, 0.02);
   rig.ring.visible = false;
   rig.disc.visible = false;
@@ -650,7 +652,7 @@ function buildChairman(scene: THREE.Scene): ChairmanRig {
   // 铭牌换金底（原铭牌挂在 rig.root 上，必须从那里摘，只留一块）
   rig.root.remove(rig.nameplate);
   const plate = pillSprite("董事长 MuTu", {
-    bg: "#24473a", fg: "#f0cf82", dot: "#c9a355", fontPx: 38, height: 0.3,
+    bg: "#2e333b", fg: "#f0cf82", dot: "#a08c5f", fontPx: 33, height: 0.26,
   });
   plate.position.y = 1.92;
   rig.nameplate = plate;
@@ -678,8 +680,126 @@ function buildChairman(scene: THREE.Scene): ChairmanRig {
   const bridge = box(0.075, 0.026, 0.03, lensMat);
   bridge.position.set(0, 0.038, 0.002);
   shades.add(bridge);
-  shades.visible = false;
+  shades.visible = true;
   shades.traverse((obj) => { obj.userData.memberKey = "chairman"; });
+
+  /* 董事长形象：蜡笔小新（程序化建模，粗眉圆脸、红上衣黄短裤，坐老板椅喝茶） */
+  const shin = (() => {
+    const group = new THREE.Group();
+    const skin = std("#ffd9b3", 0.65);
+    const hairMat = std("#2b2118", 0.7);
+    const red = std("#e23b2e", 0.75);
+    const yellow = std("#f6c90e", 0.75);
+    // 头部（大圆脸）
+    const head = new THREE.Group();
+    head.position.set(0, 1.24, 0.02);
+    const hair = ball(0.355, hairMat, 32, 24);
+    hair.scale.set(1.02, 0.94, 0.98);
+    hair.position.set(0, 0.075, -0.055);
+    const face = ball(0.335, skin, 32, 24);
+    face.scale.set(1.0, 0.92, 0.94);
+    face.position.set(0, -0.015, 0.045);
+    head.add(hair, face);
+    // 刘海锯齿
+    for (let i = 0; i < 5; i++) {
+      const fringe = box(0.11, 0.13, 0.05, hairMat);
+      fringe.position.set(-0.22 + i * 0.11, 0.235 - Math.abs(i - 2) * 0.018, 0.27);
+      fringe.rotation.z = (i - 2) * 0.16;
+      head.add(fringe);
+    }
+    for (const side of [-1, 1]) {
+      const ear = ball(0.075, skin, 16, 12);
+      ear.position.set(0.335 * side, -0.03, 0.02);
+      ear.scale.set(0.55, 0.85, 0.7);
+      head.add(ear);
+      // 招牌粗眉
+      const brow = rbox(0.145, 0.042, 0.035, 0.018, hairMat);
+      brow.position.set(0.135 * side, 0.145, 0.325);
+      brow.rotation.z = -0.14 * side;
+      head.add(brow);
+      // 眼睛（墨镜后隐约可见）
+      const eye = ball(0.032, std("#1c1c1e", 0.35), 14, 10);
+      eye.scale.set(0.8, 1.25, 0.5);
+      eye.position.set(0.125 * side, 0.015, 0.345);
+      head.add(eye);
+      // 腮红
+      const cheek = ball(0.055, new THREE.MeshBasicMaterial({ color: "#f5a08c", transparent: true, opacity: 0.75 }), 14, 10);
+      cheek.scale.set(1.15, 0.7, 0.3);
+      cheek.position.set(0.215 * side, -0.115, 0.29);
+      head.add(cheek);
+    }
+    const nose = ball(0.028, std("#f2bd8f", 0.6), 12, 10);
+    nose.position.set(0, -0.055, 0.365);
+    head.add(nose);
+    const mouth = new THREE.Mesh(
+      new THREE.TorusGeometry(0.055, 0.013, 8, 20, Math.PI),
+      std("#8a4b2a", 0.5),
+    );
+    mouth.position.set(0.01, -0.145, 0.335);
+    mouth.rotation.z = Math.PI + 0.25;
+    head.add(mouth);
+    group.add(head);
+    // 红上衣躯干
+    const torso = rbox(0.54, 0.44, 0.36, 0.14, red);
+    torso.position.set(0, 0.8, 0);
+    const belly = ball(0.27, red, 24, 18);
+    belly.scale.set(1.0, 0.85, 0.72);
+    belly.position.set(0, 0.74, 0.07);
+    group.add(torso, belly);
+    // 黄短裤
+    const shorts = rbox(0.52, 0.26, 0.4, 0.09, yellow);
+    shorts.position.set(0, 0.52, 0.06);
+    group.add(shorts);
+    // 手臂（肩部枢轴：左手端茶、右手发话指人/扶墨镜）
+    const makeArm = (side: number) => {
+      const arm = new THREE.Group();
+      arm.position.set(0.3 * side, 0.94, 0.03);
+      const sleeve = cyl(0.085, 0.075, 0.2, red, 16);
+      sleeve.position.set(0.05 * side, -0.08, 0);
+      sleeve.rotation.z = 0.5 * side;
+      const forearm = cyl(0.055, 0.05, 0.3, skin, 14);
+      forearm.position.set(0.13 * side, -0.26, 0.05);
+      forearm.rotation.z = 0.35 * side;
+      forearm.rotation.x = -0.35;
+      const hand = ball(0.07, skin, 16, 12);
+      hand.position.set(0.19 * side, -0.4, 0.13);
+      arm.add(sleeve, forearm, hand);
+      group.add(arm);
+      return arm;
+    };
+    const armL = makeArm(-1);
+    const armR = makeArm(1);
+    // 左手茶杯
+    const cup = cyl(0.055, 0.04, 0.07, std("#ffffff", 0.35), 16);
+    cup.position.set(-0.2, -0.36, 0.15);
+    const tea = cyl(0.048, 0.048, 0.012, std("#7a4a21", 0.4), 16);
+    tea.position.set(-0.2, -0.325, 0.15);
+    armL.add(cup, tea);
+    // 腿：大腿前伸、小腿垂下、白袜深蓝鞋（坐姿）
+    for (const side of [-1, 1]) {
+      const thigh = cyl(0.085, 0.075, 0.34, skin, 14);
+      thigh.position.set(0.15 * side, 0.47, 0.32);
+      thigh.rotation.x = Math.PI / 2 - 0.12;
+      const shinLeg = cyl(0.062, 0.055, 0.34, skin, 14);
+      shinLeg.position.set(0.16 * side, 0.27, 0.47);
+      const sock = cyl(0.06, 0.058, 0.09, std("#ffffff", 0.8), 14);
+      sock.position.set(0.16 * side, 0.13, 0.47);
+      const shoe = rbox(0.13, 0.08, 0.24, 0.035, std("#33415c", 0.55));
+      shoe.position.set(0.16 * side, 0.05, 0.53);
+      group.add(thigh, shinLeg, sock, shoe);
+    }
+    group.traverse((obj) => {
+      obj.userData.memberKey = "chairman";
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh) { mesh.castShadow = true; mesh.frustumCulled = false; }
+    });
+    return { group, head, armL, armR };
+  })();
+  rig.root.add(shin.group);
+  // 墨镜挂小新头部：眼位贴合，转头/点头全程戴正
+  shades.position.set(0, 0.03, 0.345);
+  shades.scale.setScalar(1.18);
+  shin.head.add(shades);
 
   // 茶桌：茶壶 + 茶杯 + 热气
   const teaTable = new THREE.Group();
@@ -722,7 +842,7 @@ function buildChairman(scene: THREE.Scene): ChairmanRig {
 
   scene.add(root);
   return {
-    root, rig, shades, steam, bubble: null, reactUntil: 0, pointUntil: 0, pointKey: "",
+    root, rig, shades, shin, steam, bubble: null, reactUntil: 0, pointUntil: 0, pointKey: "",
     homeHeading, nextAdjustAt: 5, adjustUntil: 0,
   };
 }
@@ -884,7 +1004,7 @@ function buildFish(spec: FishSpec): FishRig {
     body.add(arm);
   }
   const plate = pillSprite(spec.name, {
-    bg: "rgba(255,253,244,0.94)", fg: "#254138", dot: spec.body, fontPx: 34, height: 0.27,
+    bg: "rgba(255,253,244,0.94)", fg: "#31363f", dot: spec.body, fontPx: 30, height: 0.24,
   });
   plate.position.y = h + 0.3;
   root.add(plate);
@@ -900,12 +1020,12 @@ function buildFishCrew(scene: THREE.Scene): FishRig[] {
   rug.position.set(-4.75, 0.022, 4.55);
   rug.castShadow = false;
   scene.add(rug);
-  const trim = rbox(3.19, 0.02, 0.76, 0.05, std("#c9a355", 0.45, 0.5));
+  const trim = rbox(3.19, 0.02, 0.76, 0.05, std("#a08c5f", 0.45, 0.5));
   trim.position.set(-4.75, 0.008, 4.55);
   trim.castShadow = false;
   scene.add(trim);
   const sign = pillSprite("鱼鱼小队 · Happy EveryDay", {
-    bg: "#173f3a", fg: "#f7efdd", dot: "#f5c518", fontPx: 36, height: 0.23,
+    bg: "#173f3a", fg: "#f7efdd", dot: "#f5c518", fontPx: 32, height: 0.23,
   });
   sign.position.set(-4.75, 1.52, 4.55);
   scene.add(sign);
@@ -1048,7 +1168,7 @@ function buildBear(scene: THREE.Scene): BearRig {
   shades.add(bridge);
   head.add(shades);
   const plate = pillSprite("熊哥 · 保镖", {
-    bg: "#1d2126", fg: "#f0cf82", dot: "#e3b83c", fontPx: 36, height: 0.26,
+    bg: "#1d2126", fg: "#f0cf82", dot: "#e3b83c", fontPx: 32, height: 0.26,
   });
   plate.position.y = 2.32;
   root.add(plate);
@@ -1111,7 +1231,7 @@ function makeDoor(
   if (opts.glass) {
     const glass = new THREE.Mesh(
       new THREE.PlaneGeometry(w - 0.24, h - 0.5),
-      new THREE.MeshPhysicalMaterial({ color: "#bfe0d2", transparent: true, opacity: 0.38, roughness: 0.12 }),
+      new THREE.MeshPhysicalMaterial({ color: "#dbe4ee", transparent: true, opacity: 0.38, roughness: 0.12 }),
     );
     glass.position.set(w / 2, h / 2 + 0.08, 0.035);
     glass.renderOrder = 6;
@@ -1122,16 +1242,16 @@ function makeDoor(
     inset.position.set(w / 2, h / 2 + 0.05, 0.035);
     pivot.add(inset);
     const slit = rbox(0.09, 0.62, 0.02, 0.01, new THREE.MeshStandardMaterial({
-      color: "#cfe6d8", emissive: new THREE.Color("#ffe9b8"), emissiveIntensity: 0.35, roughness: 0.3,
+      color: "#e8ecf1", emissive: new THREE.Color("#ffe9b8"), emissiveIntensity: 0.35, roughness: 0.3,
     }));
     slit.position.set(w - 0.17, h * 0.62, 0.04);
     pivot.add(slit);
   }
-  const handle = ball(0.045, std("#c9a355", 0.3, 0.8), 14, 10);
+  const handle = ball(0.045, std("#a08c5f", 0.3, 0.8), 14, 10);
   handle.position.set(w - 0.13, 0.98, 0.075);
   pivot.add(handle);
   const sign = pillSprite(opts.label, {
-    bg: opts.signBg ?? "#24473a", fg: "#f7efdd", dot: opts.color, fontPx: 38, height: 0.31,
+    bg: opts.signBg ?? "#2e333b", fg: "#f7efdd", dot: opts.color, fontPx: 33, height: 0.24,
   });
   sign.position.set(0, h + 0.28, 0.55);
   group.add(sign);
@@ -1179,7 +1299,7 @@ function buildGroundRooms(scene: THREE.Scene, refs: ExtrasRefs) {
     seg.position.set((x0 + x1) / 2, FLOOR2_Y / 2, wallZ);
     seg.castShadow = false;
     scene.add(seg);
-    const trim = box(x1 - x0, 0.09, 0.16, std("#2f5245", 0.7));
+    const trim = box(x1 - x0, 0.09, 0.16, std("#3d434c", 0.7));
     trim.position.set((x0 + x1) / 2, 0.045, wallZ);
     scene.add(trim);
   }
@@ -1202,7 +1322,7 @@ function buildGroundRooms(scene: THREE.Scene, refs: ExtrasRefs) {
     ["茶水间", 1.4, "#2f7d52"], ["财务室", 4.9, "#7a5ba8"],
   ] as const) {
     const hanging = pillSprite(label, {
-      bg: "rgba(255,253,244,0.96)", fg: "#24473a", dot: color, fontPx: 38, height: 0.3,
+      bg: "rgba(255,253,244,0.96)", fg: "#2e333b", dot: color, fontPx: 33, height: 0.26,
     });
     hanging.position.set(cx, 1.8, 0.16);
     scene.add(hanging);
@@ -1213,17 +1333,17 @@ function buildGroundRooms(scene: THREE.Scene, refs: ExtrasRefs) {
   refs.doors.push(
     makeDoor(scene, { id: "storage", label: "杂物间", x: -4.3, y: 0, z: wallZ, color: "#8a6a4a" }),
     makeDoor(scene, { id: "toilet", label: "卫生间", x: -1.8, y: 0, z: wallZ, color: "#4a7d9b" }),
-    makeDoor(scene, { id: "tea", label: "茶水间", x: 1.4, y: 0, z: wallZ, color: "#2f7d52" }),
+    makeDoor(scene, { id: "tea", label: "茶水间", x: 1.4, y: 0, z: wallZ, color: "#6b7f96" }),
     makeDoor(scene, { id: "finance", label: "财务室", x: 4.9, y: 0, z: wallZ, color: "#7a5ba8" }),
   );
   // 杂物间内景：货架 + 纸箱
-  const shelfMat = std("#7d8b82", 0.45, 0.5);
+  const shelfMat = std("#9aa1ab", 0.45, 0.5);
   for (const level of [0.45, 0.95, 1.45]) {
     const shelf = box(1.7, 0.05, 0.42, shelfMat);
     shelf.position.set(-4.3, level, -4.35);
     scene.add(shelf);
   }
-  const boxColors = ["#c9a87c", "#b08d57", "#a8bc99", "#c96a8a", "#7fb0dd"];
+  const boxColors = ["#c9a87c", "#b08d57", "#b7c2cf", "#c96a8a", "#7fb0dd"];
   for (let i = 0; i < 11; i++) {
     const crate = rbox(0.34, 0.3, 0.34, 0.02, std(boxColors[i % boxColors.length]!, 0.85));
     crate.position.set(-4.95 + (i % 4) * 0.44, 0.63 + Math.floor(i / 4) * 0.5, -4.35);
@@ -1246,7 +1366,7 @@ function buildGroundRooms(scene: THREE.Scene, refs: ExtrasRefs) {
   wcLid.position.set(-2.35, 0.45, -4.12);
   wcLid.scale.z = 1.25;
   scene.add(wcTank, wcSeat, wcLid);
-  const sinkCab = rbox(0.72, 0.62, 0.44, 0.04, std("#5b8a72", 0.6));
+  const sinkCab = rbox(0.72, 0.62, 0.44, 0.04, std("#8fa3b8", 0.6));
   sinkCab.position.set(-1.25, 0.31, -4.3);
   const sink = cyl(0.26, 0.19, 0.14, std("#ffffff", 0.3), 20);
   sink.position.set(-1.25, 0.69, -4.3);
@@ -1267,7 +1387,7 @@ function buildGroundRooms(scene: THREE.Scene, refs: ExtrasRefs) {
   const fridgeLine = box(0.56, 0.025, 0.02, std("#8fa8b5", 0.4));
   fridgeLine.position.set(2.72, 1.12, -3.99);
   scene.add(fridge, fridgeLine);
-  const kettleBody = cyl(0.11, 0.13, 0.24, std("#26332c", 0.4, 0.4), 16);
+  const kettleBody = cyl(0.11, 0.13, 0.24, std("#26292e", 0.4, 0.4), 16);
   kettleBody.position.set(0.55, 0.9, -4.3);
   scene.add(kettleBody);
   for (let i = 0; i < 4; i++) {
@@ -1293,20 +1413,20 @@ function buildGroundRooms(scene: THREE.Scene, refs: ExtrasRefs) {
     finLeg.position.set(4.75 + side * 0.58, 0.33, -4.15);
     scene.add(finLeg);
   }
-  const finMonitor = rbox(0.52, 0.34, 0.04, 0.02, std("#26332c", 0.4));
+  const finMonitor = rbox(0.52, 0.34, 0.04, 0.02, std("#26292e", 0.4));
   finMonitor.position.set(4.55, 1.02, -4.32);
   scene.add(finMonitor);
   const safe = rbox(0.55, 0.72, 0.5, 0.05, std("#37424a", 0.4, 0.6));
   safe.position.set(5.85, 0.36, -4.25);
-  const safeDial = cyl(0.09, 0.09, 0.04, std("#c9a355", 0.3, 0.8), 18);
+  const safeDial = cyl(0.09, 0.09, 0.04, std("#a08c5f", 0.3, 0.8), 18);
   safeDial.rotation.x = Math.PI / 2;
   safeDial.position.set(5.85, 0.45, -3.98);
   scene.add(safe, safeDial);
-  const cabinet = rbox(0.7, 1.5, 0.4, 0.04, std("#8fa89b", 0.5, 0.4));
+  const cabinet = rbox(0.7, 1.5, 0.4, 0.04, std("#b4bec9", 0.5, 0.4));
   cabinet.position.set(3.85, 0.75, -4.35);
   scene.add(cabinet);
   for (let i = 0; i < 3; i++) {
-    const drawer = box(0.58, 0.03, 0.02, std("#5b7a6a", 0.5));
+    const drawer = box(0.58, 0.03, 0.02, std("#8b98a8", 0.5));
     drawer.position.set(3.85, 0.45 + i * 0.42, -4.14);
     scene.add(drawer);
   }
@@ -1315,7 +1435,7 @@ function buildGroundRooms(scene: THREE.Scene, refs: ExtrasRefs) {
   for (const sx of [1.05, 1.78]) {
     const stool = new THREE.Group();
     stool.position.set(sx, 0, -2.62);
-    const cushion = cyl(0.27, 0.28, 0.07, std("#a8bc99", 0.95), 24);
+    const cushion = cyl(0.27, 0.28, 0.07, std("#b7c2cf", 0.95), 24);
     cushion.position.y = 0.3;
     cushion.scale.z = 0.82;
     stool.add(cushion);
@@ -1345,10 +1465,10 @@ function buildStairs(scene: THREE.Scene) {
   const topZ = -2.42;
   for (let i = 0; i < steps; i++) {
     const z = topZ + (steps - i - 0.5) * run;
-    const step = rbox(1.12, rise * (i + 1), run + 0.03, 0.015, i % 2 ? std("#a87c52", 0.6) : std("#9a6f47", 0.6));
+    const step = rbox(1.12, rise * (i + 1), run + 0.03, 0.015, i % 2 ? std("#c2a37c", 0.6) : std("#b28f66", 0.6));
     step.position.set(STAIR_X, (rise * (i + 1)) / 2, z);
     scene.add(step);
-    const nosing = box(1.14, 0.025, 0.04, std("#c9a355", 0.4, 0.5));
+    const nosing = box(1.14, 0.025, 0.04, std("#a08c5f", 0.4, 0.5));
     nosing.position.set(STAIR_X, rise * (i + 1) - 0.012, z + run / 2);
     scene.add(nosing);
   }
@@ -1364,17 +1484,17 @@ function buildStairs(scene: THREE.Scene) {
     const f = i / 5;
     const z = 1.2 - f * 3.55;
     const baseY = FLOOR2_Y * (1 - (z + 2.42) / (steps * run));
-    const post = cyl(0.024, 0.024, 0.92, std("#2f5245", 0.45, 0.4), 10);
+    const post = cyl(0.024, 0.024, 0.92, std("#3d434c", 0.45, 0.4), 10);
     post.position.set(STAIR_X + 0.58, Math.max(0.1, baseY) + 0.46, z);
     scene.add(post);
   }
-  const newel = cyl(0.055, 0.065, 1.0, std("#2f5245", 0.5), 14);
+  const newel = cyl(0.055, 0.065, 1.0, std("#3d434c", 0.5), 14);
   newel.position.set(STAIR_X + 0.58, 0.5, 1.42);
-  const newelBall = ball(0.085, std("#c9a355", 0.3, 0.8), 16, 12);
+  const newelBall = ball(0.085, std("#a08c5f", 0.3, 0.8), 16, 12);
   newelBall.position.set(STAIR_X + 0.58, 1.06, 1.42);
   scene.add(newel, newelBall);
   const sign = pillSprite("楼梯间 · 上二楼 ↑", {
-    bg: "#24473a", fg: "#f0cf82", fontPx: 34, height: 0.25,
+    bg: "#2e333b", fg: "#f0cf82", fontPx: 30, height: 0.22,
   });
   sign.position.set(STAIR_X + 0.35, 1.62, 1.55);
   scene.add(sign);
@@ -1383,10 +1503,10 @@ function buildStairs(scene: THREE.Scene) {
 function buildSecondFloor(scene: THREE.Scene, refs: ExtrasRefs) {
   const y = FLOOR2_Y;
   // 二楼一半：楼板占后半（俯瞰一楼大厅），左侧留楼梯井开口
-  const slab = rbox(12.05, 0.18, 4.72, 0.04, std("#24473a", 0.55));
+  const slab = rbox(12.05, 0.18, 4.72, 0.04, std("#2e333b", 0.55));
   slab.position.set(0.675, y - 0.09, -2.36);
   scene.add(slab);
-  const slabLeft = rbox(1.35, 0.18, 2.34, 0.04, std("#24473a", 0.55));
+  const slabLeft = rbox(1.35, 0.18, 2.34, 0.04, std("#2e333b", 0.55));
   slabLeft.position.set(-6.02, y - 0.09, -3.55);
   scene.add(slabLeft);
   const deck = box(12.0, 0.03, 4.68, std("#b78e63", 0.6));
@@ -1397,10 +1517,10 @@ function buildSecondFloor(scene: THREE.Scene, refs: ExtrasRefs) {
   deckLeft.position.set(-6.02, y + 0.005, -3.55);
   deckLeft.castShadow = false;
   scene.add(deckLeft);
-  const fasciaTrim = box(12.05, 0.045, 0.05, std("#c9a355", 0.4, 0.5));
+  const fasciaTrim = box(12.05, 0.045, 0.05, std("#a08c5f", 0.4, 0.5));
   fasciaTrim.position.set(0.675, y - 0.05, 0.02);
   scene.add(fasciaTrim);
-  const stairwellTrim = box(0.05, 0.045, 2.4, std("#c9a355", 0.4, 0.5));
+  const stairwellTrim = box(0.05, 0.045, 2.4, std("#a08c5f", 0.4, 0.5));
   stairwellTrim.position.set(-5.35, y - 0.05, -1.2);
   scene.add(stairwellTrim);
   // 楼梯井东侧栏杆
@@ -1409,16 +1529,16 @@ function buildSecondFloor(scene: THREE.Scene, refs: ExtrasRefs) {
   scene.add(wellRail);
   const wellGlass = new THREE.Mesh(
     new THREE.PlaneGeometry(2.42, 0.72),
-    new THREE.MeshPhysicalMaterial({ color: "#bfe0d2", transparent: true, opacity: 0.3, roughness: 0.12, side: THREE.DoubleSide }),
+    new THREE.MeshPhysicalMaterial({ color: "#dbe4ee", transparent: true, opacity: 0.3, roughness: 0.12, side: THREE.DoubleSide }),
   );
   wellGlass.rotation.y = Math.PI / 2;
   wellGlass.position.set(-5.35, y + 0.48, -1.2);
   wellGlass.renderOrder = 6;
   scene.add(wellGlass);
   for (const cx of [-5.35, -1.15, 1.15, 5.75]) {
-    const column = cyl(0.07, 0.08, y, std("#2f5245", 0.5, 0.3), 14);
+    const column = cyl(0.07, 0.08, y, std("#3d434c", 0.5, 0.3), 14);
     column.position.set(cx, y / 2, -0.05);
-    const collar = cyl(0.095, 0.095, 0.07, std("#c9a355", 0.4, 0.5), 14);
+    const collar = cyl(0.095, 0.095, 0.07, std("#a08c5f", 0.4, 0.5), 14);
     collar.position.set(cx, y - 0.22, -0.05);
     scene.add(column, collar);
   }
@@ -1429,13 +1549,13 @@ function buildSecondFloor(scene: THREE.Scene, refs: ExtrasRefs) {
   scene.add(topRail);
   const glassRail = new THREE.Mesh(
     new THREE.PlaneGeometry(5.75, 0.72),
-    new THREE.MeshPhysicalMaterial({ color: "#bfe0d2", transparent: true, opacity: 0.3, roughness: 0.12, side: THREE.DoubleSide }),
+    new THREE.MeshPhysicalMaterial({ color: "#dbe4ee", transparent: true, opacity: 0.3, roughness: 0.12, side: THREE.DoubleSide }),
   );
   glassRail.position.set(-2.48, y + 0.48, 0.02);
   glassRail.renderOrder = 6;
   scene.add(glassRail);
   for (let i = 0; i <= 5; i++) {
-    const post = cyl(0.028, 0.028, 0.92, std("#2f5245", 0.45, 0.4), 10);
+    const post = cyl(0.028, 0.028, 0.92, std("#3d434c", 0.45, 0.4), 10);
     post.position.set(-5.35 + i * 1.15, y + 0.46, 0.02);
     scene.add(post);
   }
@@ -1446,11 +1566,11 @@ function buildSecondFloor(scene: THREE.Scene, refs: ExtrasRefs) {
   scene.add(partition);
   refs.doors.push(makeDoor(scene, {
     id: "office-meeting", label: "会议室", x: 0.42, y, z: -1.15, rotY: Math.PI / 2,
-    width: 0.85, height: 1.85, color: "#5b7a6a", openAngle: 1.7,
+    width: 0.85, height: 1.85, color: "#8b98a8", openAngle: 1.7,
   }));
   // 会议室玻璃前墙 + 玻璃门
   const glassWallMat = new THREE.MeshPhysicalMaterial({
-    color: "#bfe0d2", transparent: true, opacity: 0.3, roughness: 0.12, side: THREE.DoubleSide,
+    color: "#dbe4ee", transparent: true, opacity: 0.3, roughness: 0.12, side: THREE.DoubleSide,
   });
   for (const [gx, gw] of [[2.55, 1.9]] as const) {
     const pane = new THREE.Mesh(new THREE.PlaneGeometry(gw, 1.95), glassWallMat);
@@ -1458,26 +1578,26 @@ function buildSecondFloor(scene: THREE.Scene, refs: ExtrasRefs) {
     pane.renderOrder = 6;
     scene.add(pane);
   }
-  const glassTop = rbox(3.25, 0.09, 0.1, 0.03, std("#2f5245", 0.45, 0.4));
+  const glassTop = rbox(3.25, 0.09, 0.1, 0.03, std("#3d434c", 0.45, 0.4));
   glassTop.position.set(2.05, y + 2.04, 0.02);
   scene.add(glassTop);
   for (const px of [0.48, 1.62, 3.62]) {
-    const post = box(0.07, 2.05, 0.09, std("#2f5245", 0.45, 0.4));
+    const post = box(0.07, 2.05, 0.09, std("#3d434c", 0.45, 0.4));
     post.position.set(px, y + 1.02, 0.02);
     scene.add(post);
   }
   refs.doors.push(makeDoor(scene, {
     id: "meeting", label: "会议室", x: 1.05, y, z: 0.02,
-    width: 0.95, height: 1.92, color: "#3d6b5c", glass: true, openAngle: 1.75,
+    width: 0.95, height: 1.92, color: "#6d7787", glass: true, openAngle: 1.75,
   }));
   // 门楣招牌
   const officeSign = pillSprite("董事长办公室", {
-    bg: "#24473a", fg: "#f0cf82", dot: "#c9a355", fontPx: 38, height: 0.3,
+    bg: "#2e333b", fg: "#f0cf82", dot: "#a08c5f", fontPx: 33, height: 0.26,
   });
   officeSign.position.set(-2.45, y - 0.02, 0.12);
   scene.add(officeSign);
   const meetingSign = pillSprite("会议室", {
-    bg: "#24473a", fg: "#f7efdd", dot: "#57c8e8", fontPx: 38, height: 0.3,
+    bg: "#2e333b", fg: "#f7efdd", dot: "#57c8e8", fontPx: 33, height: 0.26,
   });
   meetingSign.position.set(2.05, y - 0.02, 0.12);
   scene.add(meetingSign);
@@ -1488,7 +1608,7 @@ function buildSecondFloor(scene: THREE.Scene, refs: ExtrasRefs) {
   bedBase.position.y = 0.2;
   const mattress = rbox(1.85, 0.18, 0.8, 0.07, std("#fffaf0", 0.9));
   mattress.position.y = 0.45;
-  const blanket = rbox(1.15, 0.09, 0.84, 0.05, std("#2f5245", 0.95));
+  const blanket = rbox(1.15, 0.09, 0.84, 0.05, std("#3d434c", 0.95));
   blanket.position.set(0.32, 0.55, 0);
   const pillow = rbox(0.48, 0.15, 0.6, 0.07, std("#f7efdd", 0.95));
   pillow.position.set(-0.62, 0.58, 0);
@@ -1504,7 +1624,7 @@ function buildSecondFloor(scene: THREE.Scene, refs: ExtrasRefs) {
   scene.add(officePlant);
   roomLight(refs, scene, -2.45, y + 2.35, -2.4, 14);
   // 办公室前区会客沙发（俯瞰大厅）
-  const officeSofa = armchair("#2f5245");
+  const officeSofa = armchair("#3d434c");
   officeSofa.position.set(-3.7, y, -0.95);
   officeSofa.rotation.y = 0.18;
   scene.add(officeSofa);
@@ -1523,7 +1643,7 @@ function buildSecondFloor(scene: THREE.Scene, refs: ExtrasRefs) {
   tableTop.position.y = 0.72;
   table.add(tableTop);
   for (const side of [-1, 1]) {
-    const legPanel = rbox(0.09, 0.68, 0.95, 0.03, std("#2f5245", 0.55));
+    const legPanel = rbox(0.09, 0.68, 0.95, 0.03, std("#3d434c", 0.55));
     legPanel.position.set(side * 1.32, 0.36, 0);
     table.add(legPanel);
   }
@@ -1534,7 +1654,7 @@ function buildSecondFloor(scene: THREE.Scene, refs: ExtrasRefs) {
     const cup = cyl(0.045, 0.037, 0.085, std("#ffffff", 0.4), 12);
     cup.position.set(-1.05 + i * 0.7, 0.8, i % 2 ? 0.34 : -0.34);
     table.add(cup);
-    const pad = rbox(0.34, 0.018, 0.26, 0.01, std(["#dcebe2", "#fef3c7", "#fde8e0", "#e6e2f2"][i]!, 0.85));
+    const pad = rbox(0.34, 0.018, 0.26, 0.01, std(["#e3e9f0", "#fef3c7", "#fde8e0", "#e6e2f2"][i]!, 0.85));
     pad.position.set(-1.05 + i * 0.7, 0.77, i % 2 ? 0.34 : -0.34);
     table.add(pad);
   }
@@ -1544,12 +1664,12 @@ function buildSecondFloor(scene: THREE.Scene, refs: ExtrasRefs) {
       const chair = new THREE.Group();
       chair.position.set(cx, y, -2.55 + side * 0.92);
       chair.rotation.y = side < 0 ? 0 : Math.PI;
-      const seat = rbox(0.5, 0.09, 0.48, 0.04, std("#3d6b5c", 0.9));
+      const seat = rbox(0.5, 0.09, 0.48, 0.04, std("#6d7787", 0.9));
       seat.position.y = 0.42;
-      const back = rbox(0.5, 0.58, 0.09, 0.04, std("#3d6b5c", 0.9));
+      const back = rbox(0.5, 0.58, 0.09, 0.04, std("#6d7787", 0.9));
       back.position.set(0, 0.78, -0.24);
       back.rotation.x = -0.08;
-      const pole = cyl(0.03, 0.03, 0.38, std("#a8b5ac", 0.35, 0.6), 10);
+      const pole = cyl(0.03, 0.03, 0.38, std("#c3c9d1", 0.35, 0.6), 10);
       pole.position.y = 0.2;
       chair.add(seat, back, pole);
       scene.add(chair);
@@ -1557,17 +1677,17 @@ function buildSecondFloor(scene: THREE.Scene, refs: ExtrasRefs) {
   }
   const screenTex = canvasTexture(512, 288, (c, w, h) => {
     c.fillStyle = "#12211b"; c.fillRect(0, 0, w, h);
-    c.fillStyle = "#f0cf82"; c.font = '800 40px "PingFang SC", sans-serif';
+    c.fillStyle = "#f0cf82"; c.font = '600 36px "PingFang SC", sans-serif';
     c.fillText("AI 团队周会", 30, 58);
     const bars = [0.5, 0.78, 0.42, 0.92, 0.66, 0.84];
     bars.forEach((v, i) => {
       c.fillStyle = ["#7c5cff", "#38bdf8", "#22c55e", "#d9b44a", "#c96a8a", "#e08a3c"][i]!;
       c.beginPath(); c.roundRect(36 + i * 76, 238 - v * 130, 48, v * 130, 8); c.fill();
     });
-    c.fillStyle = "#e8f0e9"; c.font = '600 25px "PingFang SC", sans-serif';
+    c.fillStyle = "#eef1f5"; c.font = '600 25px "PingFang SC", sans-serif';
     c.fillText("派活 · 验收 · 复盘", 30, h - 18);
   });
-  const screenFrame = rbox(2.15, 1.25, 0.07, 0.03, std("#26332c", 0.4));
+  const screenFrame = rbox(2.15, 1.25, 0.07, 0.03, std("#26292e", 0.4));
   screenFrame.position.set(2.05, y + 1.72, -4.56);
   scene.add(screenFrame);
   const screenMat = new THREE.MeshStandardMaterial({
@@ -1589,13 +1709,13 @@ function buildSecondFloor(scene: THREE.Scene, refs: ExtrasRefs) {
   scene.add(terraceRail);
   const terraceGlass = new THREE.Mesh(
     new THREE.PlaneGeometry(3.0, 0.72),
-    new THREE.MeshPhysicalMaterial({ color: "#bfe0d2", transparent: true, opacity: 0.3, roughness: 0.12, side: THREE.DoubleSide }),
+    new THREE.MeshPhysicalMaterial({ color: "#dbe4ee", transparent: true, opacity: 0.3, roughness: 0.12, side: THREE.DoubleSide }),
   );
   terraceGlass.position.set(5.12, y + 0.48, 0.02);
   terraceGlass.renderOrder = 6;
   scene.add(terraceGlass);
   for (const px of [3.62, 4.62, 5.62, 6.58]) {
-    const post = cyl(0.028, 0.028, 0.92, std("#2f5245", 0.45, 0.4), 10);
+    const post = cyl(0.028, 0.028, 0.92, std("#3d434c", 0.45, 0.4), 10);
     post.position.set(px, y + 0.46, 0.02);
     scene.add(post);
   }
@@ -1606,15 +1726,15 @@ function buildSecondFloor(scene: THREE.Scene, refs: ExtrasRefs) {
   scene.add(terraceWall);
   refs.doors.push(makeDoor(scene, {
     id: "terrace", label: "屋顶露台", x: 3.62, y, z: -0.62, rotY: Math.PI / 2,
-    width: 0.9, height: 1.92, color: "#3d6b5c", glass: true, openAngle: -1.75,
+    width: 0.9, height: 1.92, color: "#6d7787", glass: true, openAngle: -1.75,
   }));
   const terraceTable = cyl(0.42, 0.42, 0.05, std("#f3ead8", 0.45), 28);
   terraceTable.position.set(5.35, y + 0.62, -1.55);
-  const terraceLeg = cyl(0.04, 0.16, 0.6, std("#45695d", 0.5, 0.4), 14);
+  const terraceLeg = cyl(0.04, 0.16, 0.6, std("#7d8896", 0.5, 0.4), 14);
   terraceLeg.position.set(5.35, y + 0.3, -1.55);
   scene.add(terraceTable, terraceLeg);
   for (const [cx, cz, ry] of [[4.65, -1.55, Math.PI / 2], [6.05, -1.55, -Math.PI / 2]] as const) {
-    const chair = armchair("#a8bc99");
+    const chair = armchair("#b7c2cf");
     chair.position.set(cx, y, cz);
     chair.rotation.y = ry;
     chair.scale.setScalar(0.88);
@@ -1622,7 +1742,7 @@ function buildSecondFloor(scene: THREE.Scene, refs: ExtrasRefs) {
   }
   const umbrellaPole = cyl(0.025, 0.025, 1.85, std("#7d5636", 0.5), 10);
   umbrellaPole.position.set(5.35, y + 0.95, -1.55);
-  const umbrella = new THREE.Mesh(new THREE.ConeGeometry(0.95, 0.42, 10), std("#2f7d52", 0.8));
+  const umbrella = new THREE.Mesh(new THREE.ConeGeometry(0.95, 0.42, 10), std("#93a7ba", 0.8));
   umbrella.position.set(5.35, y + 1.95, -1.55);
   umbrella.castShadow = true;
   scene.add(umbrellaPole, umbrella);
@@ -1638,19 +1758,19 @@ function buildSecondFloor(scene: THREE.Scene, refs: ExtrasRefs) {
     }
   }
   const terraceSign = pillSprite("屋顶露台", {
-    bg: "#24473a", fg: "#f7efdd", dot: "#43a56b", fontPx: 38, height: 0.3,
+    bg: "#2e333b", fg: "#f7efdd", dot: "#43a56b", fontPx: 33, height: 0.26,
   });
   terraceSign.position.set(5.12, y - 0.02, 0.12);
   scene.add(terraceSign);
   // 楼层面积牌（按建模图 2F 150㎡ / 1F 300㎡）
-  const sign2f = pillSprite("2F · 150㎡", { bg: "#24473a", fg: "#f0cf82", fontPx: 36, height: 0.27 });
+  const sign2f = pillSprite("2F · 150㎡", { bg: "#2e333b", fg: "#f0cf82", fontPx: 32, height: 0.24 });
   sign2f.position.set(-6.15, y + 1.55, 4.55);
   scene.add(sign2f);
-  const sign1f = pillSprite("1F · 300㎡", { bg: "#24473a", fg: "#f7efdd", fontPx: 36, height: 0.27 });
+  const sign1f = pillSprite("1F · 300㎡", { bg: "#2e333b", fg: "#f7efdd", fontPx: 32, height: 0.24 });
   sign1f.position.set(-6.15, 1.35, 4.55);
   scene.add(sign1f);
   const openOfficeSign = pillSprite("开放办公区", {
-    bg: "rgba(36,71,58,0.92)", fg: "#fffdf4", fontPx: 34, height: 0.25,
+    bg: "rgba(46,51,59,0.92)", fg: "#fffdf4", fontPx: 30, height: 0.22,
   });
   openOfficeSign.position.set(0, 1.92, 0.14);
   scene.add(openOfficeSign);
@@ -1660,11 +1780,11 @@ function buildLobby(scene: THREE.Scene) {
   // 一楼大厅前台（鱼鱼小队右侧）
   const desk = new THREE.Group();
   desk.position.set(0.95, 0, 4.32);
-  const counter = rbox(1.9, 0.82, 0.55, 0.06, std("#24473a", 0.55));
+  const counter = rbox(1.9, 0.82, 0.55, 0.06, std("#2e333b", 0.55));
   counter.position.y = 0.41;
   const counterTop = rbox(2.02, 0.07, 0.66, 0.03, std("#f3ead8", 0.45));
   counterTop.position.y = 0.86;
-  const stripe = box(1.9, 0.07, 0.03, std("#c9a355", 0.4, 0.5));
+  const stripe = box(1.9, 0.07, 0.03, std("#a08c5f", 0.4, 0.5));
   stripe.position.set(0, 0.62, 0.29);
   desk.add(counter, counterTop, stripe);
   const deskPlant = plant(0.34);
@@ -1676,7 +1796,7 @@ function buildLobby(scene: THREE.Scene) {
   desk.add(bell);
   scene.add(desk);
   const sign = pillSprite("前台接待", {
-    bg: "#24473a", fg: "#f0cf82", dot: "#c9a355", fontPx: 36, height: 0.27,
+    bg: "#2e333b", fg: "#f0cf82", dot: "#a08c5f", fontPx: 32, height: 0.24,
   });
   sign.position.set(0.95, 1.42, 4.32);
   scene.add(sign);
@@ -1885,7 +2005,7 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
   refs.sun = new THREE.DirectionalLight(new THREE.Color("#fff1d6"), 2.1);
   refs.sun.position.set(7, 11, 6);
   refs.sun.castShadow = true;
-  refs.sun.shadow.mapSize.set(1024, 1024);
+  refs.sun.shadow.mapSize.set(768, 768);
   refs.sun.shadow.camera.left = -9;
   refs.sun.shadow.camera.right = 9;
   refs.sun.shadow.camera.top = 9;
@@ -1898,18 +2018,18 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
   scene.add(refs.fill);
 
   // 微缩底座：深绿厚板 + 黄铜描边
-  const slab = rbox(13.8, 0.5, 10.0, 0.12, std("#24473a", 0.55));
+  const slab = rbox(13.8, 0.5, 10.0, 0.12, std("#2e333b", 0.55));
   slab.position.set(0, -0.27, 0);
   scene.add(slab);
-  const slabTrim = rbox(13.9, 0.09, 10.1, 0.04, std("#c9a355", 0.4, 0.5));
+  const slabTrim = rbox(13.9, 0.09, 10.1, 0.04, std("#a08c5f", 0.4, 0.5));
   slabTrim.position.set(0, -0.06, 0);
   scene.add(slabTrim);
 
-  // 人字拼木地板（参考归档 code.html 的 herringbone，提亮适配奶油绿）
+  // 人字拼木地板（参考归档 code.html 的 herringbone，现代办公室浅橡木）
   const herringbone = canvasTexture(256, 256, (g, w, h) => {
     g.fillStyle = "#8a6544";
     g.fillRect(0, 0, w, h);
-    const shades = ["#a87c52", "#9a6f47", "#8f633c", "#b08357"];
+    const shades = ["#cbb086", "#bfa078", "#b29168", "#d3b891"];
     const s = 32;
     for (let y = -h; y < h * 2; y += s) {
       for (let x = -w; x < w * 2; x += s) {
@@ -1944,14 +2064,14 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
   leftWall.position.set(-6.62, 2.78, 0);
   leftWall.castShadow = false;
   scene.add(leftWall);
-  const wainscot = box(13.4, 0.62, 0.05, std("#2f5245", 0.8));
+  const wainscot = box(13.4, 0.62, 0.05, std("#3d434c", 0.8));
   wainscot.position.set(0, 0.31, -4.59);
   scene.add(wainscot);
-  const wainscotL = box(0.05, 0.62, 9.6, std("#2f5245", 0.8));
+  const wainscotL = box(0.05, 0.62, 9.6, std("#3d434c", 0.8));
   wainscotL.position.set(-6.49, 0.31, 0);
   scene.add(wainscotL);
   for (const y of [0.64, 5.28]) {
-    const trim = box(13.4, 0.045, 0.05, std("#c9a355", 0.4, 0.5));
+    const trim = box(13.4, 0.045, 0.05, std("#a08c5f", 0.4, 0.5));
     trim.position.set(0, y, -4.59);
     scene.add(trim);
   }
@@ -1971,9 +2091,9 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
     const pane = new THREE.Mesh(new THREE.PlaneGeometry(2.55, 2.5), paneMat);
     pane.position.set(wx, 3.68, -4.52);
     scene.add(pane);
-    const mullionV = box(0.05, 2.5, 0.04, std("#2f5245", 0.5));
+    const mullionV = box(0.05, 2.5, 0.04, std("#3d434c", 0.5));
     mullionV.position.set(wx, 3.68, -4.5);
-    const mullionH = box(2.55, 0.05, 0.04, std("#2f5245", 0.5));
+    const mullionH = box(2.55, 0.05, 0.04, std("#3d434c", 0.5));
     mullionH.position.set(wx, 4.18, -4.5);
     scene.add(mullionV, mullionH);
     const sill = rbox(2.9, 0.08, 0.24, 0.03, std("#fffdf6", 0.5));
@@ -1984,24 +2104,25 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
   // 招牌
   const signTex = canvasTexture(1024, 160, (c, w, h) => {
     c.clearRect(0, 0, w, h);
-    c.font = '800 88px "PingFang SC", system-ui, sans-serif';
+    c.font = '600 76px "PingFang SC", system-ui, sans-serif';
+    try { (c as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = "14px"; } catch { /* 字距不支持则忽略 */ }
     c.textAlign = "center";
     c.textBaseline = "middle";
     c.fillStyle = "#ffffff";
-    c.fillText("松间 · AI 团队办公室", w / 2, h / 2);
+    c.fillText("宇宙无敌帅神集团", w / 2, h / 2);
   });
-  refs.signMat = new THREE.MeshBasicMaterial({ map: signTex.texture, transparent: true, color: "#2f5245" });
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.56), refs.signMat);
+  refs.signMat = new THREE.MeshBasicMaterial({ map: signTex.texture, transparent: true, color: "#3d434c" });
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.5), refs.signMat);
   sign.position.set(0, 5.18, -4.58);
   scene.add(sign);
 
   // 左墙：白板 + 海报
   const boardTex = canvasTexture(512, 384, (c, w, h) => {
     c.fillStyle = "#fffdf6"; c.fillRect(0, 0, w, h);
-    c.fillStyle = "#254138";
-    c.font = '800 40px "PingFang SC", sans-serif';
+    c.fillStyle = "#31363f";
+    c.font = '600 36px "PingFang SC", sans-serif';
     c.fillText("本周看板", 28, 56);
-    const cols: [string, string][] = [["待派活", "#5b8a72"], ["进行中", "#d97706"], ["已完成", "#2f7d52"]];
+    const cols: [string, string][] = [["待派活", "#8fa3b8"], ["进行中", "#d97706"], ["已完成", "#2f7d52"]];
     cols.forEach(([name, color], i) => {
       const x = 28 + i * 160;
       c.fillStyle = color;
@@ -2009,16 +2130,16 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
       c.fillStyle = "#ffffff"; c.font = '700 26px "PingFang SC", sans-serif';
       c.fillText(name, x + 16, 113);
       for (let j = 0; j < 3 - (i === 2 ? 1 : 0); j++) {
-        c.fillStyle = ["#fef3c7", "#dcebe2", "#fde8e0", "#e6e2f2"][(i + j) % 4]!;
+        c.fillStyle = ["#fef3c7", "#e3e9f0", "#fde8e0", "#e6e2f2"][(i + j) % 4]!;
         c.beginPath(); c.roundRect(x + 4, 142 + j * 74, 132, 60, 8); c.fill();
-        c.fillStyle = "rgba(37,65,56,0.5)";
+        c.fillStyle = "rgba(38,42,48,0.5)";
         c.fillRect(x + 18, 160 + j * 74, 90, 8);
         c.fillRect(x + 18, 180 + j * 74, 64, 8);
       }
     });
   });
   // 落地白板画架（中央讨论区）
-  const board = rbox(1.75, 1.3, 0.08, 0.03, std("#8fa89b", 0.4, 0.4));
+  const board = rbox(1.75, 1.3, 0.08, 0.03, std("#b4bec9", 0.4, 0.4));
   board.position.set(-1.15, 1.28, 1.58);
   scene.add(board);
   const boardFace = new THREE.Mesh(new THREE.PlaneGeometry(1.62, 1.18),
@@ -2040,7 +2161,7 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
       c.fillStyle = bg; c.fillRect(0, 0, w, h);
       c.strokeStyle = fg; c.lineWidth = 6; c.strokeRect(16, 16, w - 32, h - 32);
       c.fillStyle = fg; c.textAlign = "center";
-      c.font = '900 74px "PingFang SC", sans-serif';
+      c.font = '600 66px "PingFang SC", sans-serif';
       text.split("").forEach((ch, i) => c.fillText(ch, w / 2, 130 + i * 88));
       c.font = '600 25px "PingFang SC", sans-serif';
       c.fillText(sub, w / 2, h - 48);
@@ -2054,18 +2175,131 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
     face.position.set(-6.44, 2.1, z);
     scene.add(face);
   };
-  poster("先实测", "再交付", "#24473a", "#f0cf82", 3.55);
+  poster("先实测", "再交付", "#2e333b", "#f0cf82", 3.55);
   poster("结果优先", "证据说话", "#f7efdd", "#9a6a2f", 4.45);
+
+  /* 企业文化墙（左墙上部空白面）：现代排版，细字留白、大小层级 */
+  const cultureTex = canvasTexture(1280, 440, (c, w, h) => {
+    c.fillStyle = "#fbfaf7"; c.fillRect(0, 0, w, h);
+    c.strokeStyle = "#d8d2c4"; c.lineWidth = 2; c.strokeRect(18, 18, w - 36, h - 36);
+    c.textAlign = "left"; c.textBaseline = "middle";
+    c.fillStyle = "#a08c5f";
+    c.font = '500 25px "PingFang SC", sans-serif';
+    try { (c as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = "10px"; } catch { /* 忽略 */ }
+    c.fillText("企业文化 · CULTURE", 64, 66);
+    c.fillStyle = "#2e333b";
+    c.font = '600 64px "PingFang SC", sans-serif';
+    try { (c as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = "8px"; } catch { /* 忽略 */ }
+    c.fillText("宇宙无敌帅神集团", 60, 140);
+    c.fillStyle = "#a08c5f"; c.fillRect(64, 192, 72, 4);
+    const slogans: [string, string][] = [
+      ["董事长最帅", "颜值即正义"], ["都爱董事长", "全员一条心"],
+      ["听董事长的话", "指哪打哪"], ["董事长说什么都对", "先执行，再汇报"],
+    ];
+    slogans.forEach(([main, sub], i) => {
+      const x = 64 + (i % 2) * 600;
+      const y = 262 + Math.floor(i / 2) * 96;
+      c.fillStyle = "#a08c5f";
+      c.beginPath(); c.arc(x + 7, y - 12, 6, 0, Math.PI * 2); c.fill();
+      c.fillStyle = "#33383f";
+      c.font = '600 40px "PingFang SC", sans-serif';
+      try { (c as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = "3px"; } catch { /* 忽略 */ }
+      c.fillText(main, x + 32, y - 12);
+      c.fillStyle = "#8a8f98";
+      c.font = '400 25px "PingFang SC", sans-serif';
+      c.fillText(sub, x + 32, y + 30);
+    });
+  });
+  const cultureFrame = rbox(0.06, 1.72, 4.9, 0.02, std("#c9c2b2", 0.45, 0.35));
+  cultureFrame.position.set(-6.5, 4.12, 0.35);
+  scene.add(cultureFrame);
+  const cultureFace = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.74, 1.58),
+    new THREE.MeshStandardMaterial({
+      map: cultureTex.texture, roughness: 0.55,
+      emissive: new THREE.Color("#ffffff"), emissiveMap: cultureTex.texture, emissiveIntensity: 0.32,
+    }),
+  );
+  cultureFace.rotation.y = Math.PI / 2;
+  cultureFace.position.set(-6.46, 4.12, 0.35);
+  scene.add(cultureFace);
+
+  /* 外墙大招牌：转到侧面/背面也不空白，现代大楼标识排版 */
+  const exteriorTex = canvasTexture(1400, 620, (c, w, h) => {
+    c.fillStyle = "#2e333b"; c.fillRect(0, 0, w, h);
+    c.strokeStyle = "#a08c5f"; c.lineWidth = 3; c.strokeRect(26, 26, w - 52, h - 52);
+    c.textAlign = "center"; c.textBaseline = "middle";
+    c.fillStyle = "#c9b98a";
+    c.font = '500 34px "PingFang SC", sans-serif';
+    try { (c as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = "16px"; } catch { /* 忽略 */ }
+    c.fillText("宇 宙 无 敌 帅 神 集 团 · 总 部", w / 2, 104);
+    c.fillStyle = "#f7f3ea";
+    c.font = '700 138px "PingFang SC", sans-serif';
+    try { (c as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = "10px"; } catch { /* 忽略 */ }
+    c.fillText("宇宙无敌帅神集团", w / 2, 252);
+    c.fillStyle = "#a08c5f"; c.fillRect(w / 2 - 60, 352, 120, 5);
+    c.fillStyle = "#e8e2d2";
+    c.font = '500 46px "PingFang SC", sans-serif';
+    try { (c as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = "6px"; } catch { /* 忽略 */ }
+    c.fillText("董事长最帅 · 都爱董事长", w / 2, 432);
+    c.fillStyle = "#9aa1ab";
+    c.font = '400 36px "PingFang SC", sans-serif';
+    c.fillText("听董事长的话 · 董事长说什么都对", w / 2, 512);
+  });
+  const exteriorMat = new THREE.MeshStandardMaterial({
+    map: exteriorTex.texture, roughness: 0.6,
+    emissive: new THREE.Color("#ffffff"), emissiveMap: exteriorTex.texture, emissiveIntensity: 0.38,
+  });
+  const exteriorLeft = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 3.36), exteriorMat);
+  exteriorLeft.rotation.y = -Math.PI / 2;
+  exteriorLeft.position.set(-6.75, 3.15, 0.2);
+  scene.add(exteriorLeft);
+  const exteriorBack = new THREE.Mesh(new THREE.PlaneGeometry(8.6, 3.8), exteriorMat);
+  exteriorBack.rotation.y = Math.PI;
+  exteriorBack.position.set(0, 3.05, -4.85);
+  scene.add(exteriorBack);
+
+  /* 欢迎横幅：二楼栏杆正面，红底金字，群友参观学习 */
+  const bannerTex = canvasTexture(2048, 176, (c, w, h) => {
+    const grad = c.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, "#c0272d"); grad.addColorStop(0.5, "#a51f26"); grad.addColorStop(1, "#8f1a20");
+    c.fillStyle = grad; c.fillRect(0, 0, w, h);
+    c.strokeStyle = "#e8c877"; c.lineWidth = 4; c.strokeRect(14, 14, w - 28, h - 28);
+    c.textAlign = "center"; c.textBaseline = "middle";
+    c.fillStyle = "#f6d98a";
+    c.font = '700 92px "PingFang SC", sans-serif';
+    try { (c as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = "6px"; } catch { /* 忽略 */ }
+    c.fillText("欢迎各位群友莅临宇宙无敌帅神集团参观学习", w / 2, h / 2 + 4);
+  });
+  const bannerGeo = new THREE.PlaneGeometry(8.4, 0.72, 48, 1);
+  {
+    const pos = bannerGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      pos.setZ(i, Math.sin((pos.getX(i) / 8.4 + 0.5) * Math.PI * 6) * 0.035);
+    }
+    bannerGeo.computeVertexNormals();
+  }
+  const banner = new THREE.Mesh(bannerGeo, new THREE.MeshStandardMaterial({
+    map: bannerTex.texture, roughness: 0.75, side: THREE.DoubleSide,
+    emissive: new THREE.Color("#ffffff"), emissiveMap: bannerTex.texture, emissiveIntensity: 0.32,
+  }));
+  banner.position.set(0.55, FLOOR2_Y + 0.52, 0.16);
+  scene.add(banner);
+  const bannerRod = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.022, 0.022, 8.7, 10), std("#8a6d3b", 0.35, 0.7));
+  bannerRod.rotation.z = Math.PI / 2;
+  bannerRod.position.set(0.55, FLOOR2_Y + 0.9, 0.16);
+  scene.add(bannerRod);
 
   // 时钟（真实时间）
   const clockGroup = new THREE.Group();
-  const rim = cyl(0.34, 0.34, 0.07, std("#2f5245", 0.45), 36);
+  const rim = cyl(0.34, 0.34, 0.07, std("#3d434c", 0.45), 36);
   rim.rotation.x = Math.PI / 2;
   const face = cyl(0.3, 0.3, 0.075, std("#fffdf6", 0.5), 36);
   face.rotation.x = Math.PI / 2;
   clockGroup.add(rim, face);
   for (let i = 0; i < 12; i++) {
-    const tick = box(0.025, i % 3 === 0 ? 0.07 : 0.04, 0.02, std("#2f5245", 0.5));
+    const tick = box(0.025, i % 3 === 0 ? 0.07 : 0.04, 0.02, std("#3d434c", 0.5));
     const a = (i / 12) * Math.PI * 2;
     tick.position.set(Math.sin(a) * 0.24, Math.cos(a) * 0.24, 0.045);
     tick.rotation.z = -a;
@@ -2079,8 +2313,8 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
     clockGroup.add(mesh);
     return mesh;
   };
-  refs.clockHour = hand(0.15, 0.035, "#254138");
-  refs.clockMinute = hand(0.22, 0.025, "#254138");
+  refs.clockHour = hand(0.15, 0.035, "#31363f");
+  refs.clockMinute = hand(0.22, 0.025, "#31363f");
   refs.clockSecond = hand(0.24, 0.012, "#c8553d");
   clockGroup.position.set(6.05, 4.72, -4.55);
   scene.add(clockGroup);
@@ -2125,7 +2359,7 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
     desk.add(edge);
     for (const side of [-1, 1]) {
       for (const zz of [-0.36, 0.36]) {
-        const leg = cyl(0.032, 0.032, 0.44, std("#45695d", 0.45, 0.3), 12);
+        const leg = cyl(0.032, 0.032, 0.44, std("#7d8896", 0.45, 0.3), 12);
         leg.position.set((topW / 2 - 0.12) * side, 0.22, zz);
         desk.add(leg);
       }
@@ -2167,9 +2401,9 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
       logoDot.scale.z = 0.4;
       logoDot.position.set(0, 0.78, 0.028);
       group.add(logoDot);
-      const neck = box(0.08, 0.26, 0.045, std("#5a6b62", 0.4, 0.4));
+      const neck = box(0.08, 0.26, 0.045, std("#767e89", 0.4, 0.4));
       neck.position.set(0, 0.62, 0.04);
-      const foot = rbox(0.4, 0.03, 0.24, 0.015, std("#5a6b62", 0.4, 0.4));
+      const foot = rbox(0.4, 0.03, 0.24, 0.015, std("#767e89", 0.4, 0.4));
       foot.position.set(0, 0.52, 0.02);
       group.add(neck, foot);
       desk.add(group);
@@ -2210,9 +2444,9 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
       mini.position.set(topW / 2 - 0.23, 0.51, 0.26);
       desk.add(mini);
     } else {
-      const lampBase = cyl(0.085, 0.105, 0.035, std("#2f5245", 0.4, 0.4), 18);
+      const lampBase = cyl(0.085, 0.105, 0.035, std("#3d434c", 0.4, 0.4), 18);
       lampBase.position.set(topW / 2 - 0.23, 0.525, 0.24);
-      const lampArm = cyl(0.016, 0.016, 0.44, std("#2f5245", 0.4, 0.4), 10);
+      const lampArm = cyl(0.016, 0.016, 0.44, std("#3d434c", 0.4, 0.4), 10);
       lampArm.position.set(topW / 2 - 0.29, 0.74, 0.22);
       lampArm.rotation.z = 0.35;
       const shadeMat = new THREE.MeshStandardMaterial({
@@ -2224,7 +2458,7 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
       shade.rotation.z = 0.5;
       desk.add(lampBase, lampArm, shade);
     }
-    const plate = pillSprite(member.name, { bg: member.color, fg: "#ffffff", fontPx: 34, height: 0.16 });
+    const plate = pillSprite(member.name, { bg: member.color, fg: "#ffffff", fontPx: 30, height: 0.16 });
     plate.position.set(0, 0.66, 0.52);
     desk.add(plate);
     scene.add(desk);
@@ -2232,7 +2466,7 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
     // 工学椅（座高 0.3，贴合 SitDown/Typing）
     const chair = new THREE.Group();
     chair.position.set(x, 0, CHAIR_Z);
-    const chairMat = std("#5b7a6a", 0.9);
+    const chairMat = std("#8b98a8", 0.9);
     const seat = rbox(0.56, 0.1, 0.53, 0.05, chairMat);
     seat.position.y = 0.27;
     const backrest = rbox(0.52, 0.62, 0.09, 0.05, chairMat);
@@ -2244,19 +2478,19 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
     for (const side of [-1, 1]) {
       const armrest = rbox(0.075, 0.045, 0.4, 0.02, chairMat);
       armrest.position.set(0.33 * side, 0.47, -0.02);
-      const post = box(0.045, 0.17, 0.045, std("#7d8b82", 0.4, 0.5));
+      const post = box(0.045, 0.17, 0.045, std("#9aa1ab", 0.4, 0.5));
       post.position.set(0.33 * side, 0.37, -0.14);
       chair.add(armrest, post);
     }
-    const pole = cyl(0.033, 0.033, 0.22, std("#a8b5ac", 0.3, 0.7), 12);
+    const pole = cyl(0.033, 0.033, 0.22, std("#c3c9d1", 0.3, 0.7), 12);
     pole.position.y = 0.13;
     chair.add(pole);
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2;
-      const spoke = box(0.33, 0.038, 0.058, std("#7d8b82", 0.4, 0.5));
+      const spoke = box(0.33, 0.038, 0.058, std("#9aa1ab", 0.4, 0.5));
       spoke.position.set(Math.cos(a) * 0.165, 0.05, Math.sin(a) * 0.165);
       spoke.rotation.y = -a;
-      const caster = ball(0.043, std("#26332c", 0.5), 12, 10);
+      const caster = ball(0.043, std("#26292e", 0.5), 12, 10);
       caster.position.set(Math.cos(a) * 0.33, 0.043, Math.sin(a) * 0.33);
       chair.add(spoke, caster);
     }
@@ -2265,10 +2499,10 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
     // 黄铜吊灯
     const pendant = new THREE.Group();
     pendant.position.set(x, 0, DESK_Z + 0.1);
-    const cord = cyl(0.011, 0.011, 0.34, std("#2f5245", 0.6), 8);
+    const cord = cyl(0.011, 0.011, 0.34, std("#3d434c", 0.6), 8);
     cord.position.y = 2.08;
     const shadeMat = new THREE.MeshStandardMaterial({
-      color: "#24473a", emissive: new THREE.Color("#ffd9a0"), emissiveIntensity: 0.15, roughness: 0.45, metalness: 0.3,
+      color: "#2e333b", emissive: new THREE.Color("#ffd9a0"), emissiveIntensity: 0.15, roughness: 0.45, metalness: 0.3,
     });
     refs.pendantMats.push(shadeMat);
     const shade = cyl(0.085, 0.23, 0.25, shadeMat, 24);
@@ -2301,14 +2535,14 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
   chair1.position.set(-5.0, 0, 2.45);
   chair1.rotation.y = 0.38;
   scene.add(chair1);
-  const chair2 = armchair("#5b8a72");
+  const chair2 = armchair("#8fa3b8");
   chair2.position.set(-3.62, 0, 3.22);
   chair2.rotation.y = -0.12;
   scene.add(chair2);
   // 沙发（座高贴合坐姿）
   const sofa = new THREE.Group();
   sofa.position.set(-1.95, 0, 3.55);
-  const sofaMat = std("#4a6f5e", 0.92);
+  const sofaMat = std("#aeb6c2", 0.92);
   const sofaBase = rbox(1.95, 0.34, 0.86, 0.1, sofaMat);
   sofaBase.position.y = 0.24;
   const sofaBack = rbox(1.95, 0.62, 0.23, 0.1, sofaMat);
@@ -2318,7 +2552,7 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
     const arm = rbox(0.25, 0.34, 0.86, 0.1, sofaMat);
     arm.position.set(0.97 * side, 0.5, 0);
     sofa.add(arm);
-    const cushion = rbox(0.82, 0.15, 0.7, 0.07, std("#5d8471", 0.92));
+    const cushion = rbox(0.82, 0.15, 0.7, 0.07, std("#c6ccd6", 0.92));
     cushion.position.set(0.44 * side, 0.42, 0.03);
     sofa.add(cushion);
     const pillow = rbox(0.4, 0.4, 0.13, 0.07, std(side < 0 ? "#d9b44a" : "#c96a8a", 0.95));
@@ -2344,9 +2578,9 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
   scene.add(table);
   const floorLamp = new THREE.Group();
   floorLamp.position.set(-5.85, 0, 3.6);
-  const lampBase2 = cyl(0.16, 0.19, 0.05, std("#2f5245", 0.5, 0.4), 20);
+  const lampBase2 = cyl(0.16, 0.19, 0.05, std("#3d434c", 0.5, 0.4), 20);
   lampBase2.position.y = 0.03;
-  const lampPole = cyl(0.02, 0.02, 1.45, std("#2f5245", 0.5, 0.4), 10);
+  const lampPole = cyl(0.02, 0.02, 1.45, std("#3d434c", 0.5, 0.4), 10);
   lampPole.position.y = 0.77;
   const lampShadeMat = new THREE.MeshStandardMaterial({
     color: "#f7efdd", emissive: new THREE.Color("#ffd9a0"), emissiveIntensity: 0.35, roughness: 0.8,
@@ -2360,12 +2594,12 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
   /* 熊哥角：沙袋 + 杠铃（右侧，原咖啡角改茶水间后腾出） */
   const bagStand = new THREE.Group();
   bagStand.position.set(6.0, 0, -0.85);
-  const bagPole = cyl(0.04, 0.04, 1.9, std("#2f5245", 0.45, 0.5), 12);
+  const bagPole = cyl(0.04, 0.04, 1.9, std("#3d434c", 0.45, 0.5), 12);
   bagPole.position.y = 0.95;
-  const bagArm = cyl(0.032, 0.032, 0.62, std("#2f5245", 0.45, 0.5), 10);
+  const bagArm = cyl(0.032, 0.032, 0.62, std("#3d434c", 0.45, 0.5), 10);
   bagArm.rotation.z = Math.PI / 2;
   bagArm.position.set(-0.28, 1.86, 0);
-  const bagBase = cyl(0.3, 0.36, 0.12, std("#26332c", 0.6), 20);
+  const bagBase = cyl(0.3, 0.36, 0.12, std("#26292e", 0.6), 20);
   bagBase.position.y = 0.06;
   bagStand.add(bagPole, bagArm, bagBase);
   const bag = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.72, 8, 20), std("#c8553d", 0.65));
@@ -2381,9 +2615,9 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
   roundTable.position.set(2.75, 0, 0.95);
   const rtTop = cyl(0.72, 0.72, 0.05, std("#f3ead8", 0.45), 36);
   rtTop.position.y = 0.46;
-  const rtEdge = cyl(0.73, 0.73, 0.025, std("#c9a355", 0.4, 0.5), 36);
+  const rtEdge = cyl(0.73, 0.73, 0.025, std("#a08c5f", 0.4, 0.5), 36);
   rtEdge.position.y = 0.43;
-  const rtLeg = cyl(0.05, 0.2, 0.43, std("#45695d", 0.45, 0.3), 16);
+  const rtLeg = cyl(0.05, 0.2, 0.43, std("#7d8896", 0.45, 0.3), 16);
   rtLeg.position.y = 0.215;
   roundTable.add(rtTop, rtEdge, rtLeg);
   const rtPlant = plant(0.34);
@@ -2415,10 +2649,10 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
   treadmill.position.set(4.88, 0, 2.3);
   treadmill.rotation.y = -0.22;
   const beltTex = canvasTexture(128, 256, (c, w, h) => {
-    c.fillStyle = "#26332c"; c.fillRect(0, 0, w, h);
+    c.fillStyle = "#26292e"; c.fillRect(0, 0, w, h);
     c.fillStyle = "rgba(255,255,255,0.16)";
     for (let y = 0; y < h; y += 32) c.fillRect(10, y, w - 20, 5);
-    c.fillStyle = "#c9a355";
+    c.fillStyle = "#a08c5f";
     c.fillRect(4, 0, 5, h); c.fillRect(w - 9, 0, 5, h);
   });
   beltTex.texture.wrapT = THREE.RepeatWrapping;
@@ -2432,15 +2666,15 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
   beltTop.position.y = 0.155;
   treadmill.add(belt, beltTop);
   for (const side of [-1, 1]) {
-    const railPost = cyl(0.028, 0.028, 0.88, std("#5a6b62", 0.35, 0.6), 12);
+    const railPost = cyl(0.028, 0.028, 0.88, std("#767e89", 0.35, 0.6), 12);
     railPost.position.set(0.38 * side, 0.55, 0.78);
     railPost.rotation.x = 0.18;
-    const rail = cyl(0.026, 0.026, 0.82, std("#5a6b62", 0.35, 0.6), 12);
+    const rail = cyl(0.026, 0.026, 0.82, std("#767e89", 0.35, 0.6), 12);
     rail.rotation.x = Math.PI / 2;
     rail.position.set(0.38 * side, 0.97, 0.42);
     treadmill.add(railPost, rail);
   }
-  const console_ = rbox(0.82, 0.4, 0.09, 0.04, std("#26332c", 0.4));
+  const console_ = rbox(0.82, 0.4, 0.09, 0.04, std("#26292e", 0.4));
   console_.position.set(0, 1.13, 0.92);
   console_.rotation.x = -0.28;
   const consoleScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.65, 0.28),
@@ -2458,19 +2692,19 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
   rolledMat.rotation.z = Math.PI / 2;
   rolledMat.position.set(2.25, 0.115, 4.25);
   scene.add(rolledMat);
-  const ballMesh = ball(0.4, std("#5b9a8a", 0.55), 28, 22);
+  const ballMesh = ball(0.4, std("#93a7ba", 0.55), 28, 22);
   ballMesh.position.set(6.0, 0.4, 0.95);
   scene.add(ballMesh);
   const rack = new THREE.Group();
   rack.position.set(6.05, 0, 3.55);
   rack.rotation.y = -Math.PI / 2;
   for (const level of [0.26, 0.56]) {
-    const bar = rbox(1.5, 0.055, 0.3, 0.02, std("#2f5245", 0.45, 0.5));
+    const bar = rbox(1.5, 0.055, 0.3, 0.02, std("#3d434c", 0.45, 0.5));
     bar.position.y = level;
     rack.add(bar);
   }
   for (const side of [-1, 1]) {
-    const leg = box(0.07, 0.68, 0.34, std("#2f5245", 0.45, 0.5));
+    const leg = box(0.07, 0.68, 0.34, std("#3d434c", 0.45, 0.5));
     leg.position.set(0.7 * side, 0.34, 0);
     rack.add(leg);
   }
@@ -2478,7 +2712,7 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
   dumbColors.forEach((color, i) => {
     const level = i < 3 ? 0.65 : 0.35;
     const x = -0.48 + (i % 3) * 0.48;
-    const bar = cyl(0.02, 0.02, 0.3, std("#a8b5ac", 0.3, 0.7), 10);
+    const bar = cyl(0.02, 0.02, 0.3, std("#c3c9d1", 0.3, 0.7), 10);
     bar.rotation.x = Math.PI / 2;
     bar.position.set(x, level, 0);
     rack.add(bar);
@@ -2494,7 +2728,7 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
   kettle.position.set(4.35, 0, 4.15);
   const kettleBody = ball(0.16, std("#e08a3c", 0.5), 20, 16);
   kettleBody.position.y = 0.15;
-  const kettleHandle = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.026, 10, 24, Math.PI), std("#2f5245", 0.5));
+  const kettleHandle = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.026, 10, 24, Math.PI), std("#3d434c", 0.5));
   kettleHandle.position.y = 0.28;
   kettle.add(kettleBody, kettleHandle);
   scene.add(kettle);
@@ -2532,7 +2766,7 @@ function drawScreen(screen: ScreenRig, t: number, active: boolean) {
       c.fillStyle = lines[idx]!.startsWith("✓") ? "#4ade80" : lines[idx]!.startsWith("$") ? "#f0cf82" : "#93c5fd";
       c.fillText(lines[idx]!, 16, 58 + i * 20);
     }
-    if (Math.floor(t * 2) % 2 === 0) { c.fillStyle = "#e8f0e9"; c.fillRect(16, h - 16, 10, 14); }
+    if (Math.floor(t * 2) % 2 === 0) { c.fillStyle = "#eef1f5"; c.fillRect(16, h - 16, 10, 14); }
   } else if (screen.key === "xiaohei") {
     c.strokeStyle = "rgba(168,188,153,0.35)";
     for (let i = 1; i < 4; i++) { c.beginPath(); c.moveTo(14, 40 + i * 38); c.lineTo(w - 14, 40 + i * 38); c.stroke(); }
@@ -2544,7 +2778,7 @@ function drawScreen(screen: ScreenRig, t: number, active: boolean) {
       if (x === 0) c.moveTo(14 + x, y); else c.lineTo(14 + x, y);
     }
     c.stroke();
-    c.fillStyle = "#e8f0e9";
+    c.fillStyle = "#eef1f5";
     c.font = '700 19px "PingFang SC", sans-serif';
     c.fillText("深度分析中…", 16, h - 14);
   } else if (screen.key === "minis") {
@@ -2554,7 +2788,7 @@ function drawScreen(screen: ScreenRig, t: number, active: boolean) {
       const bw = 150 + ((i * 47) % 60);
       const x = mine ? w - bw - 16 : 16;
       const y = 42 + i * 38 + Math.sin(t * speed + i) * 1.5;
-      c.fillStyle = mine ? screen.color : "#22392e";
+      c.fillStyle = mine ? screen.color : "#23272e";
       c.beginPath(); c.roundRect(x, y, bw, 30, 12); c.fill();
       c.fillStyle = "#ffffff";
       c.font = '600 16px "PingFang SC", sans-serif';
@@ -2567,7 +2801,7 @@ function drawScreen(screen: ScreenRig, t: number, active: boolean) {
       c.fillStyle = ["#7c5cff", "#38bdf8", "#22c55e", "#d9b44a", "#c96a8a", "#e08a3c"][i]!;
       c.beginPath(); c.roundRect(24 + i * 47, 160 - bh, 32, bh, 6); c.fill();
     });
-    c.fillStyle = "#e8f0e9";
+    c.fillStyle = "#eef1f5";
     c.font = '700 18px "PingFang SC", sans-serif';
     c.fillText("团队调度 · 全员状态", 16, h - 12);
   }
@@ -2581,7 +2815,7 @@ function drawScreen(screen: ScreenRig, t: number, active: boolean) {
 let beachObstacles: Obstacle[] = [];
 const BEACH_BOUNDS = { minX: -6.6, maxX: 6.6, minZ: -3.4, maxZ: 3.1 };
 const MEMBER_RADIUS = 0.18;
-const STAIR_APPROACH = { x: -5.0, z: 1.75 };
+const STAIR_APPROACH = { x: -4.8, z: 1.5 }; // 楼梯口接近点：避开书柜/单人椅窄口
 
 /**
  * 绕障路径：A* 绕开桌椅/电脑桌/白板/绿植/栏杆/楼梯等全部家具，
@@ -2601,15 +2835,20 @@ function buildPath(
   const toY = to.y ?? 0;
   const fromUp = from.y > 1;
   const toUp = toY > 1;
-  const stairMid = new THREE.Vector3(STAIR_X, FLOOR2_Y * 0.5, -0.55);
-  const stairBase = new THREE.Vector3(STAIR_BASE.x, 0, STAIR_BASE.z);
   const stairTop = new THREE.Vector3(STAIR_TOP.x, STAIR_TOP.y, STAIR_TOP.z);
+  // 固定楼梯通道：楼梯口转弯对准 -> 12 级台阶逐级上行 -> 二楼落点转弯
+  const stairSteps: THREE.Vector3[] = [];
+  for (let i = 0; i < 12; i++) {
+    stairSteps.push(new THREE.Vector3(
+      STAIR_X, (FLOOR2_Y / 12) * (i + 1), -2.42 + (12 - i - 0.5) * 0.305));
+  }
+  const stairTurn = new THREE.Vector3(-5.78, 0, 1.72); // 东侧转弯对准楼梯，避开书柜碰撞盒
   if (fromUp && !toUp) {
     const upstairs = findPath(from, STAIR_TOP, OFFICE_OBSTACLES_F2, F2_BOUNDS, MEMBER_RADIUS)
       .map((p) => new THREE.Vector3(p.x, FLOOR2_Y, p.z));
     const downstairs = findPath(STAIR_APPROACH, to, OFFICE_OBSTACLES_F1, F1_BOUNDS, MEMBER_RADIUS, { snapTarget })
       .map((p) => new THREE.Vector3(p.x, 0, p.z));
-    return [...upstairs, stairMid, stairBase,
+    return [...upstairs, ...[...stairSteps].reverse(), stairTurn,
       new THREE.Vector3(STAIR_APPROACH.x, 0, STAIR_APPROACH.z), ...downstairs];
   }
   if (!fromUp && toUp) {
@@ -2617,7 +2856,7 @@ function buildPath(
       .map((p) => new THREE.Vector3(p.x, 0, p.z));
     const upstairs = findPath(STAIR_TOP, to, OFFICE_OBSTACLES_F2, F2_BOUNDS, MEMBER_RADIUS, { snapTarget })
       .map((p) => new THREE.Vector3(p.x, toY, p.z));
-    return [...downstairs, stairBase, stairMid, stairTop, ...upstairs];
+    return [...downstairs, stairTurn, ...stairSteps, stairTop, ...upstairs];
   }
   if (fromUp && toUp) {
     return findPath(from, to, OFFICE_OBSTACLES_F2, F2_BOUNDS, MEMBER_RADIUS, { snapTarget })
@@ -2639,7 +2878,7 @@ export function Office3D({
   onSelect: (key: string) => void;
   onActivities: (activities: Record<string, string>) => void;
   onTapCharacter: (target: TapTarget) => void;
-  summonEvent: { nonce: number } | null;
+  summonEvent: { key: string; nonce: number } | null;
 }) {
   const mountRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef({ members, selectedKey, viewMode, sceneTheme, sceneId, dispatchEvent, summonEvent });
@@ -2665,12 +2904,15 @@ export function Office3D({
       ? String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) ?? "")
       : "";
     const lowPower = /swiftshader|llvmpipe|software|angle \(google/i.test(rendererName);
-    renderer.setPixelRatio(lowPower ? 0.8 : Math.min(window.devicePixelRatio, 1.6));
+    renderer.setPixelRatio(lowPower ? 0.8 : Math.min(window.devicePixelRatio, 1.25)); // 降内存防 WebView 被系统回收重载
     renderer.shadowMap.enabled = !lowPower;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
+    // WebGL 上下文丢失自动恢复，不整页刷新
+    renderer.domElement.addEventListener("webglcontextlost", (e) => { e.preventDefault(); });
+    renderer.domElement.addEventListener("webglcontextrestored", () => { resize(); });
     renderer.domElement.style.touchAction = "none";
     renderer.domElement.style.display = "block";
     mount.appendChild(renderer.domElement);
@@ -2717,17 +2959,7 @@ export function Office3D({
       const url = MODEL_URL[rig.key];
       if (url) loadModelInto(rig, url).then(bumpLoaded).catch(bumpLoaded);
     }
-    loadModelInto(chairman.rig, MODEL_URL.chairman!, 0.98)
-      .then(() => {
-        // 墨镜挂 Head 骨骼：转头、低头、指人全程戴正跟随
-        if (chairman.rig.headBone) {
-          chairman.rig.headBone.add(chairman.shades);
-          chairman.shades.visible = true;
-        }
-        setClip(chairman.rig, "Coffee", { loop: true, fade: 0 });
-        bumpLoaded();
-      })
-      .catch(bumpLoaded);
+    bumpLoaded(); // 董事长为程序化蜡笔小新，无需加载模型
     let lastDispatchNonce = 0;
     let lastSummonNonce = 0;
     let nextPraiseAt = 22;
@@ -2762,7 +2994,7 @@ export function Office3D({
       }
       if (text) {
         rig.bubble = pillSprite(text, {
-          bg: "rgba(36,71,58,0.92)", fg: "#fffdf4", fontPx: 34, height: 0.25,
+          bg: "rgba(46,51,59,0.92)", fg: "#fffdf4", fontPx: 30, height: 0.22,
         });
         rig.bubble.position.y = 2.3;
         rig.root.add(rig.bubble);
@@ -2784,7 +3016,7 @@ export function Office3D({
         (holder.bubble.material as THREE.SpriteMaterial).dispose();
       }
       holder.bubble = pillSprite(text, {
-        bg: "rgba(255,253,244,0.97)", fg: "#24473a", fontPx: 34, height: 0.27,
+        bg: "rgba(255,253,244,0.97)", fg: "#2e333b", fontPx: 30, height: 0.24,
       });
       holder.bubble.position.y = y;
       holder.root.add(holder.bubble);
@@ -2882,6 +3114,8 @@ export function Office3D({
     const goTo = (rig: Rig, spot: Spot, category: Rig["category"], instant = false) => {
       claim(rig, category === "leisure" || category === "rest" ? spot : null);
       rig.category = category;
+      rig.stuckTimer = 0; rig.stuckCount = 0;
+      rig.stuckAnchor = { x: rig.root.position.x, z: rig.root.position.z };
       rig.targetSpot = spot;
       rig.targetPose = spot.pose;
       rig.finalHeading = spot.heading;
@@ -2902,7 +3136,7 @@ export function Office3D({
           : `${spot.walkLabel}路上`;
         setBubble(rig, category === "desk" ? "💼 收到任务"
           : category === "summon" ? "🫡 马上到！" : "🚶 散步");
-        setClip(rig, "Walk", { loop: true, timeScale: category === "leisure" ? 0.95 : 1.35 });
+        setClip(rig, "Walk", { loop: true, timeScale: category === "leisure" ? 0.95 : category === "summon" ? 1.75 : 1.35 });
       }
       publishActivities();
     };
@@ -2983,6 +3217,10 @@ export function Office3D({
       };
       parts.forEach((rig, i) => {
         rig.greetUntil = greet.until;
+        if (parts.length > 1) {
+          const other = parts.find((x) => x !== rig);
+          if (other && rig.category === "leisure") rig.label = `和 ${other.name} 打招呼中`;
+        }
         rig.bubbleLift = 0.36 + i * 0.32;
         const other = parts.find((p) => p !== rig);
         if (other) rig.greetHeading = faceHeading(rig, other.root.position);
@@ -2992,6 +3230,7 @@ export function Office3D({
         }
       });
       activeGreets.push(greet);
+      publishActivities();
     };
     const GREET_PAIRS: [string, string][] = [
       ["👋 嗨，{b}！", "👋 嗨！忙啥呢？"],
@@ -3174,8 +3413,9 @@ export function Office3D({
           r.category === "leisure" && r.phaseState === "acting" && !r.seated
           && now >= r.greetUntil && r.targetPose !== "treadmill" && r.targetPose !== "stretch");
         if (candidate) {
+          const idleLines = ["✨ 自检完成，状态拉满", "🙆 伸个懒腰，舒服", "🪟 看看窗外，放松一下", "☕ 等会儿去接杯咖啡"];
           startGreet([candidate],
-            [{ rig: candidate, text: "✨ 自检完成，状态拉满", delay: 0 }], 2.2, now);
+            [{ rig: candidate, text: idleLines[Math.floor(Math.random() * idleLines.length)]!, delay: 0 }], 2.2, now);
         }
       }
       if (activeScene.id !== "office") return;
@@ -3281,11 +3521,13 @@ export function Office3D({
       bear.state = "walk";
     };
 
-    /* 点击 Muse：到董事长面前等指令（办公室上二楼 / 度假去沙滩椅前） */
-    const summonMuse = () => {
-      const rig = rigs.get("muse");
+    /* 点任意成员：上楼/到董事长面前等指令（多人同召按序号排开不重叠） */
+    const summonMember = (key: string) => {
+      const rig = rigs.get(key);
       if (!rig) return;
-      const spot: Spot = activeScene.museSpot;
+      const idx = [...rigs.keys()].indexOf(key);
+      const base = activeScene.museSpot;
+      const spot: Spot = { ...base, id: `summon-${key}`, x: base.x + (idx - 2) * 0.55 };
       const alreadyThere = rig.category === "summon" && rig.phaseState === "acting";
       if (alreadyThere) {
         setBubble(rig, "🫡 董事长，请下指令");
@@ -3313,8 +3555,11 @@ export function Office3D({
     const vel = { theta: 0, phi: 0, radius: 0, pan: new THREE.Vector3() };
     const THETA_MIN = -0.95, THETA_MAX = 1.15, PHI_MIN = 0.55, PHI_MAX = 1.32;
     const MIN_RADIUS = 4.2;
+    /* 全景距离按画布宽高比连续贴合：横向装下整幅场景（25.6/aspect，
+       含近距离透视放大的前景）与纵向装下整幅场景（15.8）取大者，
+       场景填满画布、不裁切、不留空白带 */
     const panoramaRadius = () =>
-      (camera.aspect < 0.95 ? 21.2 : camera.aspect < 1.25 ? 17.4 : 15.6) * activeScene.radiusScale;
+      Math.max(25.6 / Math.max(camera.aspect, 0.5), 15.8) * activeScene.radiusScale;
     const clampTarget = (v: THREE.Vector3) => {
       const b = activeScene.bounds;
       v.x = clamp(v.x, -b.x, b.x);
@@ -3597,36 +3842,12 @@ export function Office3D({
         );
         spawnRipple(rig.root.position, rig.color);
         rig.squashUntil = elapsed + 0.45;
-        const status = stateRef.current.members.find((m) => m.key === memberKey)?.status;
-        let line: string;
-        if (memberKey === "muse") {
-          line = rig.category === "summon" && rig.phaseState === "acting"
-            ? "董事长，我在您面前，请下指令。"
-            : activeScene.id === "office"
-              ? "收到，我这就上楼到董事长面前听令。"
-              : "收到，我这就到董事长面前听令。";
-          summonMuse();
-        } else if (status === "working" || status === "thinking") {
-          line = `董事长，我正在干活：${rig.label}。新指令直接下，我接着办。`;
-          rig.reactUntil = elapsed + 2.6;
-          setBubble(rig, "🫡 收到，继续干活");
-        } else {
-          line = pickLine([
-            `董事长好，我是 ${rig.name}，请下指令。`,
-            "在呢在呢，什么活儿？直接派。",
-            "收到信号，状态拉满，就等您一句话。",
-          ]);
-          rig.reactUntil = elapsed + 2.6;
-          if (rig.category === "leisure" && rig.phaseState === "acting" && !rig.seated) {
-            rig.finalHeading = Math.atan2(
-              camera.position.x - rig.root.position.x,
-              camera.position.z - rig.root.position.z,
-            );
-            setClip(rig, "Wave", { loop: false, timeScale: 1 });
-            rig.actTimer = Math.max(rig.actTimer, 3.2);
-          }
-          setBubble(rig, "👋 董事长好");
-        }
+        const line = rig.category === "summon" && rig.phaseState === "acting"
+          ? "董事长，我在您面前，请下指令。"
+          : activeScene.id === "office"
+            ? "收到，我这就上楼到董事长面前听令。"
+            : "收到，我这就到董事长面前听令。";
+        summonMember(memberKey);
         tapRef.current({ kind: "member", key: memberKey, name: rig.name, line });
         return;
       }
@@ -3635,12 +3856,12 @@ export function Office3D({
         chairman.reactUntil = elapsed + 2.8;
         spawnBurst(
           chairman.root.position.clone().add(new THREE.Vector3(0, 1.7, 0)),
-          ["#c9a355", "#f0cf82", "#ffffff"], 18, true,
+          ["#a08c5f", "#f0cf82", "#ffffff"], 18, true,
         );
-        spawnRipple(chairman.root.position, "#c9a355");
+        spawnRipple(chairman.root.position, "#a08c5f");
         const line = pickLine([
           "嗯，我在二楼办公室喝茶。说吧，派给谁、干什么？",
-          "点 Muse 让他上楼，或者直接在这儿下指令，我安排。",
+          "点谁谁上楼听令，或者直接在这儿下指令，我安排。",
           "会议室在隔壁，茶水间在一楼。指令下达，我盯着办。",
         ]);
         if (elapsed >= chairman.pointUntil) {
@@ -3650,7 +3871,7 @@ export function Office3D({
             (chairman.bubble.material as THREE.SpriteMaterial).dispose();
           }
           chairman.bubble = pillSprite("董事长在此，说吧", {
-            bg: "rgba(255,253,244,0.97)", fg: "#24473a", fontPx: 34, height: 0.33,
+            bg: "rgba(255,253,244,0.97)", fg: "#2e333b", fontPx: 30, height: 0.33,
           });
           chairman.bubble.position.y = 2.34;
           chairman.root.add(chairman.bubble);
@@ -3702,7 +3923,7 @@ export function Office3D({
         door.target = door.open ? door.openAngle : 0;
         if (hit) {
           spawnBurst(hit.point.clone().add(new THREE.Vector3(0, 0.25, 0)), ["#f0cf82", "#ffffff"], 8);
-          spawnRipple(new THREE.Vector3(hit.point.x, hit.point.y > 1.4 ? FLOOR2_Y : 0, hit.point.z), "#c9a355");
+          spawnRipple(new THREE.Vector3(hit.point.x, hit.point.y > 1.4 ? FLOOR2_Y : 0, hit.point.z), "#a08c5f");
         }
         return;
       }
@@ -3714,7 +3935,7 @@ export function Office3D({
         focusOn(floorHit.clone().add(new THREE.Vector3(0, 0.6, 0)));
         playTone("floor");
         spawnRipple(floorHit, "#2f7d52");
-        spawnBurst(floorHit.clone().add(new THREE.Vector3(0, 0.18, 0)), ["#a8bc99", "#f0cf82"], 7);
+        spawnBurst(floorHit.clone().add(new THREE.Vector3(0, 0.18, 0)), ["#b7c2cf", "#f0cf82"], 7);
         if (activeScene.id === "office"
           && Math.abs(floorHit.x) < 6.5 && floorHit.z > -2.3 && floorHit.z < 4.65) {
           setBearTarget(
@@ -3858,7 +4079,7 @@ export function Office3D({
       }
       for (const mat of room.pendantMats) mat.emissiveIntensity = night ? 1.15 : 0.22;
       for (const mat of room.glowMats) mat.opacity = night ? 0.5 : 0;
-      room.signMat.color.set(night ? "#f0cf82" : "#2f5245");
+      room.signMat.color.set(night ? "#f0cf82" : "#3d434c");
       // 自动暗黑亮灯：入夜各房间/办公室/会议室灯光自动亮起
       for (const mat of extras.lightMats) mat.emissiveIntensity = night ? 1.6 : 0.25;
       for (const entry of extras.pointLights) {
@@ -3879,12 +4100,15 @@ export function Office3D({
       { threshold: 0.02 },
     );
     visibilityObserver.observe(mount);
-    const animate = () => {
+    let lastFrameAt = 0;
+    const animate = (nowMs = 0) => {
       raf = requestAnimationFrame(animate);
+      if (nowMs - lastFrameAt < 33) return; // 30fps 上限，稳字当头
+      lastFrameAt = nowMs;
       rafParity += 1;
       if (lowPower && rafParity % 2 === 1) return;
       const rawDt = clock.getDelta();
-      const dt = Math.min(rawDt, 0.05);
+      const dt = Math.min(rawDt, 0.1); // 低帧率设备也跟上真实时间
       if (!stageVisible || document.hidden) return;
       if (!degraded && frameCount < 240) {
         frameCount += 1;
@@ -3937,7 +4161,13 @@ export function Office3D({
           const dx = target.x - rig.root.position.x;
           const dz = target.z - rig.root.position.z;
           const dist = Math.hypot(dx, dz);
-          const speed = (rig.category === "leisure" ? 1.3 : 1.85) * (reduced ? 0.8 : 1);
+          const onStairs = activeScene.id === "office"
+            && Math.abs(rig.root.position.x - STAIR_X) < 0.45
+            && rig.root.position.z < 1.75 && rig.root.position.z > -2.95
+            && Math.abs(target.y - rig.root.position.y) > 0.02;
+          const speed = (onStairs ? 1.02
+            : rig.category === "summon" ? 2.35
+            : rig.category === "leisure" ? 1.3 : 1.85) * (reduced ? 0.8 : 1);
           if (dist < 0.09) {
             rig.path.shift();
             if (rig.path.length === 0) {
@@ -3978,24 +4208,73 @@ export function Office3D({
               const oz = rig.root.position.z - ob.z;
               const od = Math.hypot(ox, oz);
               if (od > 0.001 && od < ob.r) {
-                const push = ((ob.r - od) / ob.r) * 1.9;
+                const push = onStairs ? 0 : ((ob.r - od) / ob.r) * (rig.category === "leisure" ? 1.9 : 0.3);
                 vx += (ox / od) * push;
                 vz += (oz / od) * push;
                 const ahead = (-ox / od) * (dx / dist) + (-oz / od) * (dz / dist);
                 if (ahead > 0.45) {
                   // 正前方有人：先减速让行，闲逛的让赶路的
-                  const yieldMore = rig.category === "leisure" ? 0.3 : 0.55;
+                  const yieldMore = rig.category === "leisure" ? 0.3 : 0.85;
                   speedScale = Math.min(speedScale,
                     clamp((od - 0.45) / 0.7, yieldMore, 1));
                 }
               }
             }
             const vlen = Math.hypot(vx, vz) || 1;
+            // 人性化：大转弯先转身对准再迈步，不横着漂移
+            const wantHeading = Math.atan2(vx, vz);
+            let headingDiff = Math.abs(wantHeading - rig.root.rotation.y) % (Math.PI * 2);
+            if (headingDiff > Math.PI) headingDiff = Math.PI * 2 - headingDiff;
+            if (headingDiff > 1.15) speedScale = 0;
+            else if (headingDiff > 0.55) speedScale *= 0.45;
             const step = Math.min(dist, speed * speedScale * dt);
             rig.root.position.x += (vx / vlen) * step;
             rig.root.position.z += (vz / vlen) * step;
             rig.root.position.y += (target.y - rig.root.position.y) * Math.min(1, step / dist);
             rig.root.rotation.y = dampAngle(rig.root.rotation.y, Math.atan2(vx, vz), 9, dt);
+            rig.stuckTimer += dt;
+            if (rig.stuckTimer >= 1.1) {
+              const moved = Math.hypot(
+                rig.root.position.x - rig.stuckAnchor.x,
+                rig.root.position.z - rig.stuckAnchor.z);
+              rig.stuckTimer = 0;
+              rig.stuckAnchor = { x: rig.root.position.x, z: rig.root.position.z };
+              if (moved < 0.05) {
+                rig.stuckCount += 1;
+                if (rig.targetSpot) {
+                  rig.path = buildPath(rig.root.position.clone(), rig.targetSpot,
+                    activeScene.id !== "office", rig.targetSpot.id.startsWith("social-"));
+                } else if (rig.path.length > 1) {
+                  rig.path.shift();
+                }
+                if (rig.category === "summon" && rig.stuckCount >= 3 && rig.targetSpot) {
+                  const rescue = activeScene.id === "office"
+                    ? (rig.root.position.y < 0.4
+                      ? { x: -5.78, y: 0, z: 1.72 }
+                      : { x: STAIR_TOP.x, y: FLOOR2_Y, z: STAIR_TOP.z })
+                    : null;
+                  if (rescue) {
+                    rig.root.position.set(rescue.x, rescue.y, rescue.z);
+                    rig.path = buildPath(rig.root.position.clone(), rig.targetSpot,
+                      activeScene.id !== "office", false);
+                    rig.stuckCount = 0;
+                    setBubble(rig, "🫡 马上到董事长面前！");
+                  }
+                } else if (rig.stuckCount >= 2) {
+                  // 侧步绕开堵点再继续（左右交替），绝不原地卡死
+                  const side = rig.stuckCount % 2 === 0 ? 1 : -1;
+                  const px = -(dz / dist) * side;
+                  const pz = (dx / dist) * side;
+                  rig.path.unshift(new THREE.Vector3(
+                    clamp(rig.root.position.x + px * 0.75, -activeScene.bounds.x, activeScene.bounds.x),
+                    rig.root.position.y,
+                    clamp(rig.root.position.z + pz * 0.75, activeScene.bounds.zMin, activeScene.bounds.zMax)));
+                  setBubble(rig, rig.category === "summon" ? "🫡 绕一下，马上到！" : "🚶 绕一下");
+                }
+              } else {
+                rig.stuckCount = 0;
+              }
+            }
           }
         } else if (rig.phaseState === "acting") {
           rig.root.rotation.y = dampAngle(rig.root.rotation.y, rig.finalHeading, 5, dt);
@@ -4040,6 +4319,14 @@ export function Office3D({
           const restY = rig.targetPose === "treadmill" ? 0.155 : (rig.targetSpot?.y ?? 0);
           rig.root.position.y = damp(rig.root.position.y, restY, 8, dt);
         }
+        // 步态起伏：走路轻弹、上楼梯一步一级带起伏，停下回落
+        if (rig.model) {
+          const walkingNow = rig.phaseState === "walking" && t >= rig.greetUntil;
+          const bob = walkingNow && !reduced
+            ? Math.abs(Math.sin(t * (rig.category === "summon" ? 11 : 8.5) + rig.phase)) * 0.032
+            : 0;
+          rig.model.position.y = MODEL_GROUND_Y * MODEL_SCALE + bob;
+        }
         // 点击挤压回弹
         if (rig.model) {
           if (t < rig.squashUntil && !reduced) {
@@ -4080,8 +4367,8 @@ export function Office3D({
           const dist = Math.hypot(dx, dz);
           if (dist > 0.001 && dist < 0.62) {
             const overlap = 0.62 - dist;
-            const aMoves = a.phaseState === "walking" && t >= a.greetUntil;
-            const bMoves = b.phaseState === "walking" && t >= b.greetUntil;
+            const aMoves = a.phaseState === "walking" && t >= a.greetUntil && a.category !== "summon";
+            const bMoves = b.phaseState === "walking" && t >= b.greetUntil && b.category !== "summon";
             const share = aMoves && bMoves ? 0.5 : 1;
             if (aMoves) {
               a.root.position.x -= (dx / dist) * overlap * share;
@@ -4099,6 +4386,8 @@ export function Office3D({
         if (rig.phaseState !== "walking" || t < rig.greetUntil) continue;
         const next = rig.path[0];
         if (next && Math.abs(next.y - rig.root.position.y) > 0.3) continue; // 上下楼梯段
+        // 楼梯通道豁免：转弯点/台阶航点贴书柜碰撞盒，硬推会与到达阈值死循环卡死
+        if (activeScene.id === "office" && next && next.x < -5.3 && next.z < 1.95 && next.z > -2.95) continue;
         const finalTarget = rig.targetSpot ?? rig.path[rig.path.length - 1] ?? null;
         if (activeScene.id !== "office") {
           if (beachObstacles.length > 0) {
@@ -4117,7 +4406,7 @@ export function Office3D({
         const summon = stateRef.current.summonEvent;
         if (summon && summon.nonce !== lastSummonNonce) {
           lastSummonNonce = summon.nonce;
-          summonMuse();
+          summonMember(summon.key);
         }
       }
 
@@ -4127,8 +4416,7 @@ export function Office3D({
         if (ev && ev.nonce !== lastDispatchNonce) {
           lastDispatchNonce = ev.nonce;
           // 指令已下达：楼上等指令的 Muse 下楼干活
-          const museRig = rigs.get("muse");
-          if (museRig && museRig.category === "summon") museRig.category = "none";
+          for (const r of rigs.values()) if (r.category === "summon") r.category = "none";
           chairman.pointUntil = t + 4.6;
           chairman.pointKey = ev.via === "manager" ? "muse" : ev.key;
           const targetName = current.find((m) => m.key === ev.key)?.name ?? "";
@@ -4142,7 +4430,7 @@ export function Office3D({
             (chairman.bubble.material as THREE.SpriteMaterial).dispose();
           }
           chairman.bubble = pillSprite(text, {
-            bg: "rgba(255,253,244,0.97)", fg: "#24473a", fontPx: 34, height: 0.33,
+            bg: "rgba(255,253,244,0.97)", fg: "#2e333b", fontPx: 30, height: 0.33,
           });
           chairman.bubble.position.y = 2.34;
           chairman.root.add(chairman.bubble);
@@ -4158,7 +4446,7 @@ export function Office3D({
             chairman.pointUntil = t + 3.4;
             chairman.pointKey = pick.key;
             chairman.bubble = pillSprite(`👍 ${pick.name}，干得不错`, {
-              bg: "rgba(255,253,244,0.97)", fg: "#24473a", fontPx: 34, height: 0.33,
+              bg: "rgba(255,253,244,0.97)", fg: "#2e333b", fontPx: 30, height: 0.33,
             });
             chairman.bubble.position.y = 2.34;
             chairman.root.add(chairman.bubble);
@@ -4176,7 +4464,7 @@ export function Office3D({
           chairman.nextAdjustAt = t + 34 + Math.random() * 20;
           if (!chairman.bubble) {
             chairman.bubble = pillSprite("😎 墨镜扶正，自检完成", {
-              bg: "rgba(255,253,244,0.97)", fg: "#24473a", fontPx: 34, height: 0.33,
+              bg: "rgba(255,253,244,0.97)", fg: "#2e333b", fontPx: 30, height: 0.33,
             });
             chairman.bubble.position.y = 2.34;
             chairman.root.add(chairman.bubble);
@@ -4186,7 +4474,7 @@ export function Office3D({
           const adjusting = t < chairman.adjustUntil;
           const dip = adjusting
             ? Math.sin(((chairman.adjustUntil - t) / 1.5) * Math.PI) * 0.03 : 0;
-          chairman.shades.position.y = 0.12 - dip;
+          chairman.shades.position.y = 0.03 - dip;
           chairman.shades.rotation.x = dip * 1.6;
         }
         const pointing = t < chairman.pointUntil || t < chairman.reactUntil
@@ -4209,10 +4497,19 @@ export function Office3D({
           }
         }
         chairman.root.rotation.y = dampAngle(chairman.root.rotation.y, headingTarget, 4.5, dt);
-        chairman.rig.mixer?.update(dt);
-        // 发话时起身走出老板椅一步，不穿椅子；喝茶时坐回去
-        const talkZ = chairman.rig.currentClip === "Talk" ? 0.38 : 0.02;
-        chairman.rig.root.position.z = damp(chairman.rig.root.position.z, talkZ, 3.2, dt);
+        // 小新动作：发话右臂前指、扶墨镜右手上抬、平时左手端茶轻晃、点头呼吸
+        const adjustingNow = t < chairman.adjustUntil;
+        const pointingNow = t < chairman.pointUntil || t < chairman.reactUntil;
+        const armRTargetX = adjustingNow ? -2.35 : pointingNow ? -1.55 : -0.08;
+        chairman.shin.armR.rotation.x = damp(chairman.shin.armR.rotation.x, armRTargetX, 7, dt);
+        chairman.shin.armR.rotation.z = damp(
+          chairman.shin.armR.rotation.z, pointingNow ? -0.15 : 0.1, 7, dt);
+        chairman.shin.armL.rotation.x = damp(
+          chairman.shin.armL.rotation.x, -0.35 + Math.sin(t * 0.9) * 0.07 * amp, 5, dt);
+        chairman.shin.head.rotation.x = Math.sin(t * 1.1) * 0.045 * amp
+          + (pointingNow ? Math.sin(t * 6) * 0.03 * amp : 0);
+        chairman.shin.head.rotation.y = Math.sin(t * 0.45) * 0.1 * amp;
+        chairman.shin.group.position.y = Math.sin(t * 1.6) * 0.008 * amp;
         if (chairman.bubble) chairman.bubble.position.y = 2.34 + Math.sin(t * 2.4) * 0.03 * amp;
         for (const puff of chairman.steam) {
           const seed = puff.userData.seed as number;
@@ -4476,7 +4773,7 @@ export function Office3D({
         ref={mountRef}
         className="h-full w-full"
         role="img"
-        aria-label="两层 3D 办公室：二楼董事长办公室与会议室，一楼办公区、杂物间、厕所、茶水间；点人物只对话下指令（点 Muse 上楼听令），点其他地方聚焦、双击放大或还原，点门开关，点地板熊哥绕过家具跑过去"
+        aria-label="两层 3D 办公室：二楼董事长办公室与会议室，一楼办公区、杂物间、厕所、茶水间；点人物只对话下指令（点任意成员上楼听令），点其他地方聚焦、双击放大或还原，点门开关，点地板熊哥绕过家具跑过去"
       />
       {sceneLoad && (
         <p
@@ -4489,7 +4786,7 @@ export function Office3D({
       {loadedCount < 6 && (
         <p
           role="status"
-          className="absolute bottom-10 left-3 rounded-full bg-[#24473a]/90 px-3 py-1.5 text-xs font-semibold text-[#fffdf4] backdrop-blur"
+          className="absolute bottom-10 left-3 rounded-full bg-[#2e333b]/90 px-3 py-1.5 text-xs font-semibold text-[#fffdf4] backdrop-blur"
         >
           角色加载中 {loadedCount}/6…
         </p>

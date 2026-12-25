@@ -2,18 +2,18 @@
 @import "tailwindcss-safe-area";
 
 @theme {
-  --text-xs: 12px;
-  --text-xs--line-height: 16px;
-  --text-sm: 14px;
-  --text-sm--line-height: 20px;
-  --text-base: 16px;
-  --text-base--line-height: 24px;
-  --text-lg: 18px;
-  --text-lg--line-height: 28px;
-  --text-xl: 20px;
-  --text-xl--line-height: 28px;
-  --text-2xl: 24px;
-  --text-2xl--line-height: 32px;
+  --text-xs: 11px;
+  --text-xs--line-height: 15px;
+  --text-sm: 13px;
+  --text-sm--line-height: 18px;
+  --text-base: 15px;
+  --text-base--line-height: 22px;
+  --text-lg: 16px;
+  --text-lg--line-height: 24px;
+  --text-xl: 18px;
+  --text-xl--line-height: 25px;
+  --text-2xl: 21px;
+  --text-2xl--line-height: 28px;
   --text-3xl: 30px;
   --text-3xl--line-height: 36px;
 }
@@ -65,18 +65,6 @@ body {
   }
 }
 
-/* 办公室实况 ticker */
-@keyframes office-ticker {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
-}
-.office-ticker-track {
-  animation: office-ticker 36s linear infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  .office-ticker-track { animation: none; }
-}
-
 @keyframes live-pulse {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.45; transform: scale(0.8); }
@@ -90,4 +78,19 @@ body {
 
 input[type="range"] {
   cursor: pointer;
+}
+
+/* 状态滚动屏：内容从下往上连续滚动（双份列表 -50% 无缝循环） */
+@keyframes ticker-up {
+  from { transform: translateY(0); }
+  to { transform: translateY(-50%); }
+}
+.ticker-track {
+  animation-name: ticker-up;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ticker-track { animation: none; }
 }

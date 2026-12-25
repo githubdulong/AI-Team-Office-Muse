@@ -10,6 +10,18 @@ import {
 import type { Actions } from "../../server/src/actions";
 import { api, type ApiResponse } from "./api";
 import { BEAR_INFO, FISH_CREW, Office3D, SCENE_REGISTRY, type MemberStatus, type SceneId, type SceneTheme, type TapTarget } from "./Office3D";
+import museAvatar from "./assets/avatars/muse.png";
+import xiaohongAvatar from "./assets/avatars/xiaohong.png";
+import xiaoheiAvatar from "./assets/avatars/xiaohei.png";
+import codexAvatar from "./assets/avatars/codex.png";
+import minisAvatar from "./assets/avatars/minis.png";
+import chairmanAvatar from "./assets/avatars/chairman.png";
+
+/** 成员头像：本人 3D 模型头部特写渲染图 */
+const MEMBER_AVATAR: Record<string, string> = {
+  muse: museAvatar, xiaohong: xiaohongAvatar, xiaohei: xiaoheiAvatar,
+  codex: codexAvatar, minis: minisAvatar,
+};
 
 const FIELDS = actionFields<typeof Actions>();
 
@@ -26,6 +38,17 @@ const STATUS_META: Record<MemberStatus, { label: string; color: string }> = {
   working: { label: "执行中", color: "#248a3d" },
   rest: { label: "休息", color: "#8e8e93" },
 };
+/* 状态点语义色：休息灰 / 休闲绿 / 做事蓝 / 上楼收指令紫 / 等指令金 / 打招呼串门粉 / 运动橙 */
+function activityColor(activity: string | undefined, status: MemberStatus): string {
+  const a = activity ?? "";
+  if (/等董事长指令|等指令/.test(a)) return "#c9a355";
+  if (/上楼|收指令|听令路上|去董事长面前/.test(a)) return "#7c5cff";
+  if (/打招呼|串门|递咖啡|碰头|请教|对齐|庆祝/.test(a)) return "#ff6482";
+  if (/运动|跑步|拉伸|健身/.test(a)) return "#f08c1e";
+  if (/休息|沙发|躺平/.test(a) || status === "rest") return "#30d158"; // 休息=休闲，统一绿色
+  if (/工作|执行|思考|工位/.test(a) || status === "working" || status === "thinking") return "#007aff";
+  return "#30d158";
+}
 const DISPATCH_STATE_META: Record<Dispatch["state"], { label: string; color: string }> = {
   queued: { label: "已下发 · 排队接单", color: "#c93400" },
   running: { label: "执行中", color: "#248a3d" },
@@ -41,6 +64,18 @@ function formatTime(iso: string): string {
 }
 
 function Avatar({ member, size = 36 }: { member: Member; size?: number }) {
+  const src = MEMBER_AVATAR[member.key];
+  if (src) {
+    return (
+      <img
+        src={src}
+        alt=""
+        aria-hidden
+        className="shrink-0 rounded-full object-cover"
+        style={{ width: size, height: size }}
+      />
+    );
+  }
   return (
     <span
       aria-hidden
@@ -52,6 +87,43 @@ function Avatar({ member, size = 36 }: { member: Member; size?: number }) {
     >
       {member.name.slice(0, 1)}
     </span>
+  );
+}
+
+/** 状态滚动屏：固定 3 排窗口，内容从下往上连续滚动循环；按下暂停。 */
+function StatusTicker({ items }: { items: { color: string; name: string; text: string }[] }) {
+  const [paused, setPaused] = useState(false);
+  const list = (hidden: boolean) => (
+    <div aria-hidden={hidden || undefined}>
+      {items.map((item, i) => (
+        <div key={i} className="flex h-[22px] items-center gap-1.5 px-3 text-xs leading-[22px]">
+          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: item.color }} aria-hidden />
+          {item.name && <span className="shrink-0 font-medium text-[var(--text)]">{item.name}</span>}
+          <span className="truncate text-[var(--dim)]">{item.text}</span>
+        </div>
+      ))}
+    </div>
+  );
+  return (
+    <div
+      aria-label="全员状态滚动屏，按下暂停"
+      className="h-[74px] overflow-hidden bg-[var(--surface)] py-1"
+      onPointerDown={() => setPaused(true)}
+      onPointerUp={() => setPaused(false)}
+      onPointerLeave={() => setPaused(false)}
+      onPointerCancel={() => setPaused(false)}
+    >
+      <div
+        className="ticker-track"
+        style={{
+          animationDuration: `${Math.max(items.length, 1) * 2.4}s`,
+          animationPlayState: paused ? "paused" : "running",
+        }}
+      >
+        {list(false)}
+        {list(true)}
+      </div>
+    </div>
   );
 }
 
@@ -192,7 +264,7 @@ className="fixed inset-x-3 bottom-24 z-30 mx-auto max-w-xl rounded-3xl border bo
             </span>
           ) : member ? <Avatar member={member} size={52} /> : null}
         <div className="min-w-0 flex-1">
-          <h2 className="text-[17px] font-semibold leading-tight">{dialogue.name}</h2>
+          <h2 className="text-[15px] font-medium leading-tight">{dialogue.name}</h2>
           <p className="text-xs text-[var(--dim)]">{title}</p>
           <p className="mt-1.5 rounded-2xl rounded-tl-md bg-[var(--soft)] px-3 py-2 text-sm leading-relaxed">
             {dialogue.line}
@@ -257,7 +329,7 @@ className="fixed inset-x-3 bottom-24 z-30 mx-auto max-w-xl rounded-3xl border bo
             {...FIELDS.addDispatch.task}
             onChange={(e) => setTask(e.target.value)}
             placeholder="写下指令，真实下发执行…"
-            className="min-w-0 flex-1 rounded-xl bg-[var(--soft)] px-3.5 py-2.5 text-base text-[var(--text)] outline-none"
+            className="min-w-0 flex-1 rounded-xl bg-[var(--soft)] px-3.5 py-2.5 text-[16px] text-[var(--text)] outline-none"
           />
           <button
             type="submit"
@@ -282,6 +354,9 @@ export function App() {
   const state = useQuery({
     queryKey: ["state"],
     queryFn: () => api.getState({}),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    placeholderData: (prev) => prev,
     refetchInterval: (query) =>
       query.state.data?.dispatches.some((d) => d.state === "queued" || d.state === "running")
         ? 4000
@@ -293,8 +368,10 @@ export function App() {
   // 场景/明暗设置存服务端 DB（saveSetting），不靠浏览器缓存，重开不丢
   const [sceneId, setSceneId] = useState<SceneId>("office");
   const saveSetting = useMutation({
-    mutationFn: (args: { scene?: SceneId; themeMode?: "auto" | SceneTheme }) =>
-      api.saveSetting(args),
+    mutationFn: (args: {
+      scene?: SceneId; themeMode?: "auto" | SceneTheme;
+      viewMode?: "panorama" | "patrol"; selectedKey?: string; tab?: Tab;
+    }) => api.saveSetting(args),
   });
   const switchScene = (id: SceneId) => {
     setSceneId(id);
@@ -304,23 +381,35 @@ export function App() {
       ? "全公司去沙滩，场景加载中，稍等几秒"
       : `回到${def?.label ?? "办公室"}，继续干活`);
   };
-  // 自动暗黑亮灯：入夜（18:00–07:00）或系统暗色时自动夜间、办公室亮灯；可手动切换
+  const selectMember = (key: string) => {
+    setSelectedKey(key);
+    saveSetting.mutate({ selectedKey: key });
+  };
+  const switchViewMode = (mode: "panorama" | "patrol") => {
+    setViewMode(mode);
+    saveSetting.mutate({ viewMode: mode });
+  };
+  const switchTab = (next: Tab) => {
+    setTab(next);
+    saveSetting.mutate({ tab: next });
+  };
+  // 自动 = 跟随手机系统外观（prefers-color-scheme），实时监听系统切换；
+  // 手机浅色=日间、深色=夜间亮灯。手动日间/夜间可覆盖，选自动恢复跟随。
   const [themeMode, setThemeMode] = useState<"auto" | SceneTheme>("auto");
-  const [clockTick, setClockTick] = useState(0);
+  const [systemDark, setSystemDark] = useState(
+    () => typeof window !== "undefined"
+      && window.matchMedia("(prefers-color-scheme: dark)").matches,
+  );
   useEffect(() => {
-    const timer = window.setInterval(() => setClockTick((n) => n + 1), 60000);
-    return () => window.clearInterval(timer);
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
   }, []);
-  const autoTheme: SceneTheme = (() => {
-    void clockTick;
-    const hour = new Date().getHours();
-    const systemDark = typeof window !== "undefined"
-      && window.matchMedia("(prefers-color-scheme: dark)").matches;
-    return hour >= 18 || hour < 7 || systemDark ? "night" : "day";
-  })();
+  const autoTheme: SceneTheme = systemDark ? "night" : "day";
   const sceneTheme: SceneTheme = themeMode === "auto" ? autoTheme : themeMode;
   const [dialogue, setDialogue] = useState<(TapTarget & { nonce: number }) | null>(null);
-  const [summonNonce, setSummonNonce] = useState(0);
+  const [summonEvent, setSummonEvent] = useState<{ key: string; nonce: number } | null>(null);
   const [activities, setActivities] = useState<Record<string, string>>({});
   const [dispatchEvent, setDispatchEvent] = useState<{
     key: string; task: string; via: Via; nonce: number;
@@ -394,14 +483,17 @@ export function App() {
   });
 
   const data = state.data;
-  const appliedSettings = useRef<string>("");
+  const appliedSettings = useRef(false);
   useEffect(() => {
-    if (!data) return;
-    const key = `${data.settings.scene}/${data.settings.themeMode}`;
-    if (appliedSettings.current !== key) {
-      appliedSettings.current = key;
-      setSceneId(data.settings.scene);
-      setThemeMode(data.settings.themeMode);
+    if (!data || appliedSettings.current) return;
+    const st = data.settings;
+    {
+      appliedSettings.current = true;
+      setSceneId(st.scene);
+      setThemeMode(st.themeMode);
+      setViewMode(st.viewMode);
+      if (data.members.some((m) => m.key === st.selectedKey)) setSelectedKey(st.selectedKey);
+      setTab(st.tab);
     }
   }, [data]);
   const selected: Member | undefined =
@@ -446,34 +538,21 @@ export function App() {
           </div>
         )}
 
-        {data && selected && tab === "team" && (
-          <>
+        {data && selected && (
+          <div className={tab === "team" ? undefined : "hidden"} aria-hidden={tab !== "team"}>
             {/* 3D 办公室舞台 */}
             <section
               aria-label="3D 办公室实况"
-              className="relative mt-3 overflow-hidden rounded-3xl"
+              className="mt-3 overflow-hidden rounded-3xl"
               style={{
                 background: sceneId === "beach"
-                  ? night ? "#0b2740" : "#cdeaf6"
-                  : night ? "#101012" : "#e9e9ee",
+                  ? night ? "#14344e" : "#cdeaf6"
+                  : night ? "#242428" : "#e9e9ee",
               }}
             >
-              <div className="h-[430px] sm:h-[510px]">
-                <Office3D
-                  members={data.members}
-                  selectedKey={selected.key}
-                  viewMode={viewMode}
-                  sceneTheme={sceneTheme}
-                  sceneId={sceneId}
-                  dispatchEvent={dispatchEvent}
-                  onSelect={setSelectedKey}
-                  onActivities={onActivities}
-                  onTapCharacter={(target) => setDialogue({ ...target, nonce: Date.now() })}
-                  summonEvent={summonNonce ? { nonce: summonNonce } : null}
-                />
-              </div>
-
-              <div className="absolute left-3 top-3 flex items-center gap-2 rounded-full bg-white py-1.5 pl-3 pr-3.5 text-xs font-medium text-black">
+              {/* 控制钮工具行：不压画布，画布高度贴合场景比例，无空白段 */}
+              <div className="flex flex-nowrap items-center gap-1 px-2.5 pb-2 pt-2.5">
+              <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-white py-1.5 pl-2 pr-2.5 text-[11px] font-medium text-black">
                 <span className="live-dot h-2 w-2 rounded-full bg-[#30d158]" aria-hidden />
                 {sceneId === "beach" ? "沙滩实况" : "办公室实况"}
                 <span className="hidden font-normal text-[#6e6e73] sm:inline">
@@ -481,7 +560,7 @@ export function App() {
                 </span>
               </div>
 
-              <div className="absolute right-3 top-3 flex flex-col items-end gap-1.5">
+              <div className="ml-auto flex flex-nowrap items-center justify-end gap-1">
                 <div className="flex overflow-hidden rounded-full bg-[#efeff4] p-0.5" role="group" aria-label="场景">
                   {SCENE_REGISTRY.map((def) => (
                     <button
@@ -489,7 +568,7 @@ export function App() {
                       type="button"
                       aria-label={`切换到${def.label}场景`}
                       aria-pressed={sceneId === def.id}
-                      className={`rounded-full px-2.5 py-1.5 text-sm font-medium transition sm:px-3 ${
+                      className={`whitespace-nowrap rounded-full px-1.5 py-1 text-xs font-medium transition sm:px-3 sm:py-1.5 sm:text-sm ${
                         sceneId === def.id ? "bg-white text-black" : "text-[#3a3a3c]"
                       }`}
                       onClick={() => switchScene(def.id)}
@@ -498,7 +577,7 @@ export function App() {
                     </button>
                   ))}
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="contents">
                 <button
                   type="button"
                   aria-label={
@@ -512,7 +591,7 @@ export function App() {
                     setThemeMode(next);
                     saveSetting.mutate({ themeMode: next });
                   }}
-                  className="relative flex h-9 items-center gap-1 rounded-full bg-[#efeff4] px-2.5 text-xs font-medium text-black transition"
+                  className="relative flex h-8 shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full bg-[#efeff4] px-1.5 text-[11px] font-medium text-black transition sm:h-9 sm:text-xs"
                 >
                   {themeMode === "auto" ? <SunMoon size={16} aria-hidden />
                     : night ? <Moon size={16} aria-hidden /> : <Sun size={16} aria-hidden />}
@@ -524,10 +603,10 @@ export function App() {
                       key={mode}
                       type="button"
                       aria-pressed={viewMode === mode}
-                      className={`rounded-full px-3.5 py-1.5 text-sm font-medium transition ${
+                      className={`whitespace-nowrap rounded-full px-1.5 py-1 text-xs font-medium transition sm:px-3.5 sm:py-1.5 sm:text-sm ${
                         viewMode === mode ? "bg-white text-black" : "text-[#3a3a3c]"
                       }`}
-                      onClick={() => setViewMode(mode)}
+                      onClick={() => switchViewMode(mode)}
                     >
                       {label}
                     </button>
@@ -535,114 +614,112 @@ export function App() {
                 </div>
                 </div>
               </div>
-
-              <div className="bg-[#1c1c1e] px-3 py-2.5">
-                <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[11px] font-medium leading-4 text-white/95">
-                  <span className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 shrink-0 rounded-full bg-white" aria-hidden />
-                    <span className="font-medium">董事长 MuTu</span>
-                    <span className="text-white/75">{sceneId === "beach" ? "沙滩椅喝茶看海 · 点 Muse 到面前听令" : "二楼办公室喝茶 · 点 Muse 上楼听令"}</span>
-                  </span>
-                  {data.members.map((m) => (
-                    <span key={m.key} className="flex items-center gap-1.5">
-                      <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: m.color }} aria-hidden />
-                      <span className="font-medium">{m.name}</span>
-                      <span className="text-white/75">{activities[m.key] ?? STATUS_META[m.status].label}</span>
-                    </span>
-                  ))}
-                  <span className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 shrink-0 rounded-full bg-[#f5c518]" aria-hidden />
-                    <span className="font-medium">鱼鱼小队</span>
-                    <span className="text-white/75">左前角小迎宾 · 见人主动招呼</span>
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 shrink-0 rounded-full bg-[#e3b83c]" aria-hidden />
-                    <span className="font-medium">熊哥</span>
-                    <span className="text-white/75">小熊保镖巡逻 · 见人让路敬礼</span>
-                  </span>
-                  <span className="text-white/60">点人物对话下指令 · 点其他地方聚焦 · 双击空白放大/还原 · 走路绕家具不穿模 · 见面打招呼让路</span>
-                </div>
               </div>
+
+              {/* 画布按场景投影比例（约 8:5）定高，填满不留空白、不裁切 */}
+              <div className={`w-full ${sceneId === "beach" ? "aspect-[13/5]" : "aspect-[8/5]"}`}>
+                <Office3D
+                  members={data.members}
+                  selectedKey={selected.key}
+                  viewMode={viewMode}
+                  sceneTheme={sceneTheme}
+                  sceneId={sceneId}
+                  dispatchEvent={dispatchEvent}
+                  onSelect={selectMember}
+                  onActivities={onActivities}
+                  onTapCharacter={(target) => setDialogue({ ...target, nonce: Date.now() })}
+                  summonEvent={summonEvent}
+                />
+              </div>
+
+              <StatusTicker
+                items={[
+                  {
+                    color: "#8e8e93", name: "董事长 MuTu",
+                    text: sceneId === "beach" ? "沙滩椅喝茶看海 · 点 Muse 到面前听令" : "二楼办公室喝茶 · 点任意成员上楼听令",
+                  },
+                  ...data.members.map((m) => ({
+                    color: activityColor(activities[m.key], m.status), name: m.name,
+                    text: activities[m.key] ?? STATUS_META[m.status].label,
+                  })),
+                  { color: "#f5c518", name: "鱼鱼小队", text: "左前角小迎宾 · 见人主动招呼" },
+                  { color: "#e3b83c", name: "熊哥", text: "小熊保镖巡逻 · 见人让路敬礼" },
+                  { color: "#c7c7cc", name: "", text: "点人物对话下指令 · 点其他地方聚焦 · 双击空白放大/还原 · 走路绕家具不穿模 · 见面打招呼让路" },
+                ]}
+              />
             </section>
 
-            <section aria-label="选择成员" className="mt-3 flex flex-wrap gap-2">
+            <section aria-label="选择成员" className="mt-3 grid grid-cols-2 gap-2">
               {data.members.map((m) => (
                 <button
                   key={m.key}
                   type="button"
                   aria-pressed={selected.key === m.key}
-                  onClick={() => setSelectedKey(m.key)}
-                  className={`flex items-center gap-2 rounded-full border py-1.5 pl-1.5 pr-3 text-left transition ${
+                  onClick={() => {
+                    selectMember(m.key);
+                    setSummonEvent({ key: m.key, nonce: Date.now() });
+                    setDialogue({
+                      kind: "member", key: m.key, name: m.name,
+                      line: sceneId === "beach" ? "收到，我这就到董事长面前听令。" : "收到，我这就上楼到董事长面前听令。",
+                      nonce: Date.now(),
+                    });
+                  }}
+                  className={`flex h-12 w-full min-w-0 items-center gap-2 rounded-2xl border px-2.5 text-left transition ${
                     selected.key === m.key
                       ? "border-[#007aff] bg-[var(--surface)]"
                       : "border-transparent bg-[var(--surface)] text-[var(--dim)]"
                   }`}
                 >
-                  <Avatar member={m} size={28} />
-                  <span className="leading-tight">
-                    <span className="block text-sm font-medium">{m.name}</span>
-                    <span className="block text-[11px] text-[var(--dim)]">
+                  <Avatar member={m} size={26} />
+                  <span className="min-w-0 flex-1 leading-tight">
+                    <span className="block whitespace-nowrap text-xs font-medium">{m.name}</span>
+                    <span className="block truncate text-[11px] text-[var(--dim)]">
                       {activities[m.key] ?? STATUS_META[m.status].label}
                     </span>
                   </span>
                   <span
-                    className="h-2.5 w-2.5 rounded-full"
-                    style={{ background: STATUS_META[m.status].color }}
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ background: activityColor(activities[m.key], m.status) }}
                     aria-hidden
                   />
                 </button>
               ))}
-            </section>
-
-            <section aria-label="快捷对话" className="mt-2 flex flex-wrap gap-2">
+              {/* 董事长格：与成员等宽等高凑满两列三排，点击=董事长对话 */}
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedKey("muse");
-                  setSummonNonce(Date.now());
-                  setDialogue({
-                    kind: "member", key: "muse", name: "Muse",
-                    line: sceneId === "beach" ? "收到，我这就到董事长面前听令。" : "收到，我这就上楼到董事长面前听令。",
-                    nonce: Date.now(),
-                  });
-                }}
-                className="flex items-center gap-1.5 rounded-full bg-[var(--surface)] px-3.5 py-2 text-sm font-medium transition"
-              >
-                <span className="h-2 w-2 rounded-full bg-[#7c5cff]" aria-hidden />{sceneId === "beach" ? "召唤 Muse 到董事长面前" : "召唤 Muse 上楼听令"}
-              </button>
-              <button
-                type="button"
+                aria-label="董事长 MuTu 对话"
                 onClick={() => setDialogue({
                   kind: "chairman", key: "chairman", name: "董事长 MuTu",
-                  line: "嗯，我在二楼办公室喝茶。说吧，派给谁、干什么？", nonce: Date.now(),
-                })}
-                className="flex items-center gap-1.5 rounded-full bg-[var(--surface)] px-3.5 py-2 text-sm font-medium transition"
-              >
-                <Crown size={15} aria-hidden /> 董事长对话
-              </button>
-              <button
-                type="button"
-                onClick={() => setDialogue({
-                  kind: "fish", key: "fish-orange", name: "阿橙",
-                  line: "队长阿橙在此，鱼鱼小队全员到齐。董事长下指令，我立刻转达总经理。",
+                  line: sceneId === "beach"
+                    ? "嗯，我在沙滩椅上喝茶看海。说吧，派给谁、干什么？"
+                    : "嗯，我在二楼办公室喝茶。说吧，派给谁、干什么？",
                   nonce: Date.now(),
                 })}
-                className="flex items-center gap-1.5 rounded-full bg-[var(--surface)] px-3.5 py-2 text-sm font-medium transition"
+                className="flex h-12 w-full min-w-0 items-center gap-2 rounded-2xl border border-transparent bg-[var(--surface)] px-2.5 text-left text-[var(--dim)] transition"
               >
-                <span className="h-2 w-2 rounded-full bg-[#f26a1b]" aria-hidden />鱼鱼小队
-              </button>
-              <button
-                type="button"
-                onClick={() => setDialogue({
-                  kind: "bear", key: BEAR_INFO.key, name: BEAR_INFO.name,
-                  line: "吼——董事长，熊哥在此，谁敢捣乱？有指令尽管说。",
-                  nonce: Date.now(),
-                })}
-                className="flex items-center gap-1.5 rounded-full bg-[var(--surface)] px-3.5 py-2 text-sm font-medium transition"
-              >
-                <span className="h-2 w-2 rounded-full bg-[#8a5a2b]" aria-hidden />熊哥
+                <img
+                  src={chairmanAvatar}
+                  alt=""
+                  aria-hidden
+                  className="shrink-0 rounded-full object-cover"
+                  style={{ width: 26, height: 26 }}
+                />
+                <span className="min-w-0 flex-1 leading-tight">
+                  <span className="block whitespace-nowrap text-xs font-medium">董事长 MuTu</span>
+                  <span className="block truncate text-[11px] text-[var(--dim)]">
+                    {sceneId === "beach" ? "沙滩椅喝茶看海" : "二楼办公室喝茶"}
+                  </span>
+                </span>
+                <span className="h-2 w-2 shrink-0 rounded-full bg-[#c9a355]" aria-hidden />
               </button>
             </section>
+            <p className="mt-2 flex flex-nowrap items-center gap-x-2.5 overflow-hidden whitespace-nowrap px-1 text-[10px] text-[var(--dim)]" aria-label="状态点图例">
+              {([["#30d158","休闲"],["#007aff","做事"],["#7c5cff","上楼收指令"],["#c9a355","等指令"],["#ff6482","打招呼串门"],["#f08c1e","运动"]] as const).map(([c,label]) => (
+                <span key={label} className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full" style={{ background: c }} aria-hidden />{label}
+                </span>
+              ))}
+            </p>
 
             <MemberPanel
               key={selected.key}
@@ -656,8 +733,8 @@ export function App() {
               onRetry={(id) => retryDispatch.mutate(id)}
             />
 
-            <h2 className="mb-2 mt-6 flex items-center gap-2 text-[17px] font-semibold">
-              <Users size={19} aria-hidden /> 战队名单
+            <h2 className="mb-2 mt-6 flex items-center gap-2 text-[15px] font-medium">
+              <Users size={16} aria-hidden /> 战队名单
               <span className="text-sm font-normal text-[var(--dim)]">今日派单 {stats.today} 笔</span>
             </h2>
             <section aria-label="战队名单" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -665,14 +742,14 @@ export function App() {
                 <button
                   key={m.key}
                   type="button"
-                  onClick={() => setSelectedKey(m.key)}
-                  className={`rounded-2xl border bg-[var(--surface)] p-3.5 text-left transition ${
+                  onClick={() => selectMember(m.key)}
+                  className={`rounded-2xl border bg-[var(--surface)] p-3 text-left transition ${
                     selected.key === m.key ? "border-[#007aff]" : "border-transparent"
                   }`}
                 >
                   <span className="flex items-center justify-between gap-2">
                     <span className="flex items-center gap-2.5 font-medium">
-                      <Avatar member={m} size={34} />
+                      <Avatar member={m} size={30} />
                       <span className="leading-tight">
                         {m.name}
                         <span className="block text-xs font-normal text-[var(--dim)]">{m.title}</span>
@@ -713,7 +790,7 @@ export function App() {
                 </button>
               ))}
             </section>
-          </>
+          </div>
         )}
 
         {data && tab === "dispatch" && (
@@ -765,9 +842,15 @@ export function App() {
 
       <nav
         aria-label="主导航"
-        className="pb-safe fixed inset-x-0 bottom-0 z-10 border-t border-[var(--border)] bg-[var(--surface)]"
+        className="pb-safe pointer-events-none fixed inset-x-0 bottom-0 z-10 translate-y-[3px] px-3"
       >
-        <div className="mx-auto grid max-w-3xl grid-cols-4">
+        <div
+          className="pointer-events-auto mx-auto grid max-w-md grid-cols-4 rounded-full border p-1 shadow-[0_8px_28px_rgba(0,0,0,0.14),inset_0_1px_0_rgba(255,255,255,0.55)] backdrop-blur-xl backdrop-saturate-150"
+          style={{
+            background: "color-mix(in srgb, var(--surface) 58%, transparent)",
+            borderColor: "color-mix(in srgb, var(--text) 10%, transparent)",
+          }}
+        >
           {([
             ["team", Building2, "打工团队"],
             ["dispatch", ClipboardList, "派活记录"],
@@ -778,15 +861,19 @@ export function App() {
               key={key}
               type="button"
               aria-pressed={tab === key}
-              onClick={() => setTab(key)}
-              className={`relative flex flex-col items-center gap-0.5 py-2.5 text-xs transition ${
-                tab === key ? "font-semibold text-[var(--text)]" : "font-medium text-[var(--dim)]"
+              onClick={() => switchTab(key)}
+              className={`relative flex flex-col items-center gap-0.5 rounded-full py-1 text-[11px] transition ${
+                tab === key ? "font-medium text-[var(--text)]" : "font-normal text-[var(--dim)]"
               }`}
+              style={tab === key ? {
+                background: "color-mix(in srgb, var(--text) 9%, transparent)",
+                boxShadow: "inset 0 1px 0 rgba(255,255,255,0.5), 0 2px 8px rgba(0,0,0,0.08)",
+              } : undefined}
             >
-              <Icon size={21} aria-hidden />
+              <Icon size={17} aria-hidden />
               {label}
               {key === "dispatch" && stats.open > 0 && (
-                <span className="absolute right-[calc(50%-26px)] top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#ff3b30] px-1 text-[11px] font-medium text-white">
+                <span className="absolute right-[calc(50%-24px)] top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#ff3b30] px-1 text-[11px] font-medium text-white">
                   {stats.open}
                 </span>
               )}
@@ -813,7 +900,7 @@ function StatBox({ icon, label, value, color }: {
         </span>
         {label}
       </p>
-      <p className="mt-1.5 text-[17px] font-semibold tabular-nums leading-tight">{value}</p>
+      <p className="mt-1.5 text-[15px] font-medium tabular-nums leading-tight">{value}</p>
     </div>
   );
 }
@@ -934,19 +1021,19 @@ setTask("");
 return (
 <section
 aria-label={`${member.name} 操作面板`}
-className="mt-3 rounded-3xl bg-[var(--surface)] p-4"
+className="mt-3 rounded-[20px] bg-[var(--surface)] p-3.5"
 >
 <div className="flex items-start justify-between gap-3">
 <div className="flex items-center gap-3">
-<Avatar member={member} size={46} />
+<Avatar member={member} size={40} />
 <div>
-<h2 className="text-xl font-semibold leading-tight">{member.name}</h2>
+<h2 className="text-xl font-medium leading-tight">{member.name}</h2>
 <p className="text-sm text-[var(--dim)]">{member.title}</p>
 </div>
 </div>
 <div className="text-right">
 <p className="text-xs text-[var(--dim)]">真实完成</p>
-<p className="text-2xl font-semibold tabular-nums leading-tight">{member.completed}</p>
+<p className="text-2xl font-medium tabular-nums leading-tight">{member.completed}</p>
 </div>
 </div>
 <p
@@ -975,7 +1062,7 @@ member.key === "xiaohong"? "如：查 Surge 三端状态并报延迟"
 : member.key === "minis"? "如：手机端查一下心跳状态"
 : "如：拆一下本周任务并分派验收"
 }
-className="min-w-0 flex-1 rounded-xl bg-[var(--soft)] px-3.5 py-2.5 text-base text-[var(--text)] outline-none"
+className="min-w-0 flex-1 rounded-xl bg-[var(--soft)] px-3.5 py-2.5 text-[16px] text-[var(--text)] outline-none"
 />
 <button
 type="submit"
@@ -1135,7 +1222,7 @@ setTask("");
 
 return (
 <section aria-label="派活记录" className="mt-4">
-<h2 className="text-[17px] font-semibold">派活记录</h2>
+<h2 className="text-[15px] font-medium">派活记录</h2>
 <p className="mt-1 text-sm text-[var(--dim)]">
 每笔都是真实下发的指令：排队接单 → 执行中 → 完成附结果，失败附原因可重试。
 </p>
@@ -1145,7 +1232,7 @@ return (
 aria-label="派给谁"
 value={memberKey}
 onChange={(e) => setMemberKey(e.target.value)}
-className="max-w-[42%] shrink-0 rounded-xl bg-[var(--soft)] px-2.5 py-2.5 text-base text-[var(--text)]"
+className="max-w-[42%] shrink-0 rounded-xl bg-[var(--soft)] px-2.5 py-2.5 text-[16px] text-[var(--text)]"
 >
 {data.members.map((m) => (
 <option key={m.key} value={m.key}>{m.name}</option>
@@ -1157,7 +1244,7 @@ value={task}
 {...FIELDS.addDispatch.task}
 onChange={(e) => setTask(e.target.value)}
 placeholder="什么任务？"
-className="min-w-0 flex-1 rounded-xl bg-[var(--soft)] px-3.5 py-2.5 text-base text-[var(--text)] outline-none"
+className="min-w-0 flex-1 rounded-xl bg-[var(--soft)] px-3.5 py-2.5 text-[16px] text-[var(--text)] outline-none"
 />
 <button
 type="submit"
@@ -1266,7 +1353,7 @@ showNotice("复制失败，长按内容手动复制");
 
 return (
 <section aria-label={isPrompt? "提示词": "团队标准"} className="mt-4">
-<h2 className="text-[17px] font-semibold">{isPrompt? "提示词模板": "团队标准"}</h2>
+<h2 className="text-[15px] font-medium">{isPrompt? "提示词模板": "团队标准"}</h2>
 <p className="mt-1 text-sm text-[var(--dim)]">
 {isPrompt? "派活时复制一条，把里换成具体内容就能发。": "团队的规矩都记在这，改了就按新的来。"}
 </p>
@@ -1321,7 +1408,7 @@ value={title}
 {...FIELDS.saveNote.title}
 onChange={(e) => setTitle(e.target.value)}
 placeholder="标题"
-className="mt-2 w-full rounded-xl bg-[var(--soft)] px-3.5 py-2.5 text-base text-[var(--text)] outline-none"
+className="mt-2 w-full rounded-xl bg-[var(--soft)] px-3.5 py-2.5 text-[16px] text-[var(--text)] outline-none"
 />
 <textarea
 aria-label="内容"
@@ -1330,7 +1417,7 @@ value={body}
 rows={3}
 onChange={(e) => setBody(e.target.value)}
 placeholder={isPrompt? "提示词内容，留给每次填": "标准内容"}
-className="mt-2 w-full rounded-xl bg-[var(--soft)] px-3.5 py-2.5 text-base text-[var(--text)] outline-none"
+className="mt-2 w-full rounded-xl bg-[var(--soft)] px-3.5 py-2.5 text-[16px] text-[var(--text)] outline-none"
 />
 {error && <p role="alert" className="mt-1 text-sm text-[#d70015]">{error}</p>}
 <div className="mt-2 flex gap-2">
