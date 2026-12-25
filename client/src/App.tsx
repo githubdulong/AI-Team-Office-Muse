@@ -301,7 +301,7 @@ export function App() {
     saveSetting.mutate({ scene: id });
     const def = SCENE_REGISTRY.find((d) => d.id === id);
     showNotice(id === "beach"
-      ? "全公司去海滩度假，场景加载中，稍等几秒"
+      ? "全公司去沙滩，场景加载中，稍等几秒"
       : `回到${def?.label ?? "办公室"}，继续干活`);
   };
   // 自动暗黑亮灯：入夜（18:00–07:00）或系统暗色时自动夜间、办公室亮灯；可手动切换
@@ -475,7 +475,7 @@ export function App() {
 
               <div className="absolute left-3 top-3 flex items-center gap-2 rounded-full bg-white py-1.5 pl-3 pr-3.5 text-xs font-medium text-black">
                 <span className="live-dot h-2 w-2 rounded-full bg-[#30d158]" aria-hidden />
-                {sceneId === "beach" ? "海滩度假实况" : "办公室实况"}
+                {sceneId === "beach" ? "沙滩实况" : "办公室实况"}
                 <span className="hidden font-normal text-[#6e6e73] sm:inline">
                   {stats.working} 执行 · {stats.leisure} 休闲
                 </span>
@@ -562,7 +562,7 @@ export function App() {
                         <span className="font-medium">熊哥</span>
                         <span className="text-white/75">墨镜保镖巡逻中</span>
                       </span>
-                      <span className="text-white/60">点人物/鱼鱼/熊哥对话下指令 · 点门开关 · 点地板熊哥跑过去 · 拖动旋转</span>
+                      <span className="text-white/60">单击聚焦 · 双击放大/还原 · 点人物对话下指令 · 拖动旋转 · 两指平移捏合</span>
                     </span>
                   ))}
                 </div>
