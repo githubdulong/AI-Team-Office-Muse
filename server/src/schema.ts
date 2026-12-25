@@ -48,3 +48,9 @@ export const notes = sqliteTable("notes", {
     .notNull()
     .$defaultFn(() => new Date()),
 });
+
+// 界面设置（场景/明暗）服务端持久化，不靠浏览器缓存
+export const settings = sqliteTable("settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+});
