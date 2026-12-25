@@ -238,7 +238,7 @@ export const SCENE_REGISTRY: SceneDef[] = [
     camTarget: [0, 1.3, 0.15], radiusScale: 1,
   },
   {
-    id: "beach", label: "海滩度假", emoji: "🏖️",
+    id: "beach", label: "沙滩", emoji: "🏖️",
     // 3dassets.dev Beach Surf and Paddle Kit starter scene（CC0，本地自有字节）
     glbUrl: beachModel,
     glbScale: 0.55, glbY: -0.16,
@@ -2981,67 +2981,234 @@ export function Office3D({
       rig.actTimer = 150;
     };
 
-    /* 相机 */
+    /* 相机（办公室/沙滩共用）：单击聚焦、双击放大/还原、一指旋转、
+       两指平移+捏合+轻旋、松手惯性滑行；只改期望值，渲染循环阻尼跟随，无跳变 */
     const orbit = { theta: 0.42, phi: 1.14, radius: 16.5 };
+    const desiredOrbit = { theta: orbit.theta, phi: orbit.phi };
     const camTarget = new THREE.Vector3(0, 1.3, 0.15);
     const desiredTarget = camTarget.clone();
     let desiredRadius = 15.5;
     let userZoomed = false;
     let lastMode = stateRef.current.viewMode;
     let elapsed = 0;
+    let focusPoint: THREE.Vector3 | null = null;
+    let zoomedIn = false;
+    let savedView: { target: THREE.Vector3; radius: number } | null = null;
+    const vel = { theta: 0, phi: 0, radius: 0, pan: new THREE.Vector3() };
+    const THETA_MIN = -0.95, THETA_MAX = 1.15, PHI_MIN = 0.55, PHI_MAX = 1.32;
+    const MIN_RADIUS = 4.2;
+    const panoramaRadius = () =>
+      (camera.aspect < 0.95 ? 21.2 : camera.aspect < 1.25 ? 17.4 : 15.6) * activeScene.radiusScale;
+    const clampTarget = (v: THREE.Vector3) => {
+      const b = activeScene.bounds;
+      v.x = clamp(v.x, -b.x, b.x);
+      v.z = clamp(v.z, b.zMin, b.zMax);
+      v.y = clamp(v.y, 0.35, 3.6);
+      return v;
+    };
+    const clampDesired = () => {
+      desiredOrbit.theta = clamp(desiredOrbit.theta, THETA_MIN, THETA_MAX);
+      desiredOrbit.phi = clamp(desiredOrbit.phi, PHI_MIN, PHI_MAX);
+      desiredRadius = clamp(desiredRadius, MIN_RADIUS, Math.max(panoramaRadius(), MIN_RADIUS));
+      clampTarget(desiredTarget);
+      if (focusPoint) clampTarget(focusPoint);
+    };
+    const stopInertia = () => { vel.theta = 0; vel.phi = 0; vel.radius = 0; vel.pan.set(0, 0, 0); };
+    /** 平滑聚焦到某点；pullIn 时顺带把镜头拉近一点 */
+    const focusOn = (point: THREE.Vector3, pullIn = false) => {
+      focusPoint = clampTarget(point.clone());
+      if (pullIn && desiredRadius > 11) desiredRadius = 10.5;
+      userZoomed = true;
+      vel.pan.set(0, 0, 0);
+    };
+    const resetView = () => {
+      focusPoint = null;
+      zoomedIn = false;
+      savedView = null;
+      userZoomed = false;
+      stopInertia();
+    };
 
     const pointers = new Map<number, { x: number; y: number }>();
     let downAt = 0;
     let downPos = { x: 0, y: 0 };
     let moved = 0;
+    let multiTouch = false;
     let pinchDist = 0;
+    let pinchMid = { x: 0, y: 0 };
+    let pinchAngle = 0;
+    let lastMoveAt = 0;
+    let pendingTap: { timer: number; x: number; y: number; at: number } | null = null;
+    let lastToggleAt = 0;
     const el = renderer.domElement;
+
+    /** 屏幕位移 → 地面平移（拖哪去哪），返回世界位移供惯性采样 */
+    const panBy = (dx: number, dy: number) => {
+      const h = el.clientHeight || 600;
+      const k = (2 * desiredRadius * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / h;
+      const sinT = Math.sin(desiredOrbit.theta);
+      const cosT = Math.cos(desiredOrbit.theta);
+      const move = new THREE.Vector3((-cosT * dx - sinT * dy) * k, 0, (sinT * dx - cosT * dy) * k);
+      if (!focusPoint) focusPoint = desiredTarget.clone();
+      focusPoint.add(move);
+      desiredTarget.add(move);
+      userZoomed = true;
+      clampDesired();
+      return move;
+    };
+    const rayAt = (pos: { x: number; y: number }) => {
+      const rect = el.getBoundingClientRect();
+      const ndc = new THREE.Vector2(
+        ((pos.x - rect.left) / rect.width) * 2 - 1,
+        -((pos.y - rect.top) / rect.height) * 2 + 1,
+      );
+      const raycaster = new THREE.Raycaster();
+      raycaster.setFromCamera(ndc, camera);
+      return raycaster;
+    };
+    /** 点中位置的世界坐标：先人物/门等可点物，再地板平面（钳在场景内） */
+    const pickPoint = (pos: { x: number; y: number }): THREE.Vector3 | null => {
+      const raycaster = rayAt(pos);
+      const pickRoots: THREE.Object3D[] = [
+        ...[...rigs.values()].map((r) => r.root),
+        chairman.root,
+        ...(activeScene.id === "office"
+          ? [...fishCrew.map((f) => f.root), bear.root, ...extras.doors.map((d) => d.pivot)]
+          : []),
+      ];
+      const hit = raycaster.intersectObjects(pickRoots, true)
+        .find((h) => (h.object as THREE.Mesh).isMesh);
+      if (hit) return hit.point.clone();
+      const floorHit = new THREE.Vector3();
+      if (raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), floorHit)
+        && Math.abs(floorHit.x) < 9 && floorHit.z > -6.5 && floorHit.z < 7) {
+        return clampTarget(floorHit);
+      }
+      return null;
+    };
+    /** 双击：放大到点中处，再双击还原到放大前视角 */
+    const toggleZoom = (pos: { x: number; y: number }) => {
+      lastToggleAt = performance.now();
+      stopInertia();
+      if (zoomedIn && savedView) {
+        desiredRadius = savedView.radius;
+        if (savedView.radius >= panoramaRadius() * 0.95) {
+          focusPoint = null;
+          userZoomed = false;
+        } else {
+          focusPoint = savedView.target.clone();
+        }
+        zoomedIn = false;
+        savedView = null;
+      } else {
+        savedView = { target: desiredTarget.clone(), radius: desiredRadius };
+        const point = pickPoint(pos);
+        if (point) focusOn(point.add(new THREE.Vector3(0, 0.35, 0)));
+        desiredRadius = clamp(desiredRadius * 0.42, MIN_RADIUS, 8.5);
+        zoomedIn = true;
+        userZoomed = true;
+      }
+      clampDesired();
+    };
+
     const onPointerDown = (e: PointerEvent) => {
-      el.setPointerCapture(e.pointerId);
+      try { el.setPointerCapture(e.pointerId); } catch { /* 已释放 */ }
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      stopInertia();
+      lastMoveAt = performance.now();
       if (pointers.size === 1) {
         downAt = performance.now();
         downPos = { x: e.clientX, y: e.clientY };
         moved = 0;
+        multiTouch = false;
       }
       if (pointers.size === 2) {
+        multiTouch = true;
+        if (pendingTap) { window.clearTimeout(pendingTap.timer); pendingTap = null; }
         const pts = [...pointers.values()];
-        if (pts[0] && pts[1]) pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        if (pts[0] && pts[1]) {
+          pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+          pinchMid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+          pinchAngle = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
+        }
       }
     };
     const onPointerMove = (e: PointerEvent) => {
       const prev = pointers.get(e.pointerId);
       if (!prev) return;
+      const now = performance.now();
+      const dtEvent = Math.max(8, now - lastMoveAt) / 1000;
+      lastMoveAt = now;
       const dx = e.clientX - prev.x;
       const dy = e.clientY - prev.y;
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       moved += Math.abs(dx) + Math.abs(dy);
       if (pointers.size === 1) {
-        orbit.theta = clamp(orbit.theta - dx * 0.0055, -0.85, 1.05);
-        orbit.phi = clamp(orbit.phi - dy * 0.0045, 0.62, 1.28);
+        const dTheta = -dx * 0.0055;
+        const dPhi = -dy * 0.0045;
+        desiredOrbit.theta += dTheta;
+        desiredOrbit.phi += dPhi;
+        clampDesired();
+        vel.theta = lerp(vel.theta, dTheta / dtEvent, 0.45);
+        vel.phi = lerp(vel.phi, dPhi / dtEvent, 0.45);
       } else if (pointers.size === 2) {
         const pts = [...pointers.values()];
         if (pts[0] && pts[1]) {
           const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+          const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+          const angle = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
           if (pinchDist > 0 && dist > 0) {
-            desiredRadius = clamp(desiredRadius * (pinchDist / dist), 5.5, 17);
+            const before = desiredRadius;
+            desiredRadius = desiredRadius * (pinchDist / dist);
+            clampDesired();
+            vel.radius = lerp(vel.radius, (desiredRadius - before) / dtEvent, 0.45);
             userZoomed = true;
           }
+          const move = panBy(mid.x - pinchMid.x, mid.y - pinchMid.y);
+          vel.pan.lerp(move.multiplyScalar(1 / dtEvent), 0.45);
+          let dAngle = angle - pinchAngle;
+          if (dAngle > Math.PI) dAngle -= Math.PI * 2;
+          if (dAngle < -Math.PI) dAngle += Math.PI * 2;
+          desiredOrbit.theta += dAngle * 0.55;
+          clampDesired();
+          vel.theta = lerp(vel.theta, (dAngle * 0.55) / dtEvent, 0.35);
           pinchDist = dist;
+          pinchMid = mid;
+          pinchAngle = angle;
         }
       }
     };
     const onPointerUp = (e: PointerEvent) => {
-      const wasTap = pointers.size === 1 && moved < 9 && performance.now() - downAt < 450;
+      const wasTap = pointers.size === 1 && !multiTouch && moved < 10
+        && performance.now() - downAt < 500;
       pointers.delete(e.pointerId);
-      if (!wasTap) return;
-      const rect = el.getBoundingClientRect();
-      const ndc = new THREE.Vector2(
-        ((downPos.x - rect.left) / rect.width) * 2 - 1,
-        -((downPos.y - rect.top) / rect.height) * 2 + 1,
-      );
-      const raycaster = new THREE.Raycaster();
-      raycaster.setFromCamera(ndc, camera);
+      if (pointers.size === 0) multiTouch = false;
+      if (!wasTap) {
+        // 停住再松手不滑行；甩动松手保留惯性
+        if (performance.now() - lastMoveAt > 90) stopInertia();
+        return;
+      }
+      stopInertia();
+      const tapPos = { ...downPos };
+      const now = performance.now();
+      if (pendingTap && now - pendingTap.at < 400
+        && Math.hypot(tapPos.x - pendingTap.x, tapPos.y - pendingTap.y) < 56) {
+        window.clearTimeout(pendingTap.timer);
+        pendingTap = null;
+        toggleZoom(tapPos);
+        return;
+      }
+      // 单击先聚焦（镜头立刻平滑过去），对话/开关等双击判定后再触发，防双击误开
+      const point = pickPoint(tapPos);
+      if (point) focusOn(point.add(new THREE.Vector3(0, 0.35, 0)), true);
+      const timer = window.setTimeout(() => {
+        pendingTap = null;
+        handleTap(tapPos);
+      }, 380);
+      pendingTap = { timer, x: tapPos.x, y: tapPos.y, at: now };
+    };
+    const handleTap = (tapPos: { x: number; y: number }) => {
+      const raycaster = rayAt(tapPos);
       const pickRoots: THREE.Object3D[] = [
         ...[...rigs.values()].map((r) => r.root),
         chairman.root,
@@ -3062,6 +3229,12 @@ export function Office3D({
       if (memberKey && memberKey !== "chairman") {
         const rig = rigs.get(memberKey);
         if (!rig) return;
+        if (memberKey === "muse") {
+          const spot = activeScene.museSpot;
+          focusOn(new THREE.Vector3(spot.x, (spot.y ?? 0) + 0.95, spot.z), true);
+        } else {
+          focusOn(rig.root.position.clone().add(new THREE.Vector3(0, 0.95, 0)), true);
+        }
         selectRef.current(memberKey);
         playTone("member");
         spawnBurst(
@@ -3104,6 +3277,7 @@ export function Office3D({
         return;
       }
       if (memberKey === "chairman") {
+        focusOn(chairman.root.position.clone().add(new THREE.Vector3(0, 1.1, 0)), true);
         playTone("chairman");
         chairman.reactUntil = elapsed + 2.8;
         spawnBurst(
@@ -3135,6 +3309,7 @@ export function Office3D({
       if (tapKind === "fish" && tapKey) {
         const fish = fishCrew.find((f) => f.spec.key === tapKey);
         if (!fish) return;
+        focusOn(fish.root.position.clone().add(new THREE.Vector3(0, 0.5, 0)), true);
         playTone("fish");
         fish.reactUntil = elapsed + 0.9;
         const line = pickLine(fish.spec.lines);
@@ -3148,6 +3323,7 @@ export function Office3D({
         return;
       }
       if (tapKind === "bear") {
+        focusOn(bear.root.position.clone().add(new THREE.Vector3(0, 1.2, 0)), true);
         playTone("bear");
         bear.reactUntil = elapsed + 1.6;
         bear.state = "pause";
@@ -3169,6 +3345,7 @@ export function Office3D({
       if (doorId) {
         const door = extras.doors.find((d) => d.id === doorId);
         if (!door) return;
+        if (hit) focusOn(hit.point.clone().add(new THREE.Vector3(0, 0.3, 0)));
         playTone("door");
         door.open = !door.open;
         door.target = door.open ? door.openAngle : 0;
@@ -3178,29 +3355,41 @@ export function Office3D({
         }
         return;
       }
-      // 点地板：涟漪 + 熊哥跑过去看看
+      // 点地面：镜头聚焦点击处；办公室里熊哥还跑过去看看
       const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
       const floorHit = new THREE.Vector3();
-      if (activeScene.id === "office" && raycaster.ray.intersectPlane(floorPlane, floorHit)
-        && Math.abs(floorHit.x) < 6.5 && floorHit.z > -2.3 && floorHit.z < 4.65) {
+      if (raycaster.ray.intersectPlane(floorPlane, floorHit)
+        && Math.abs(floorHit.x) < 9 && floorHit.z > -6.5 && floorHit.z < 7) {
+        focusOn(floorHit.clone().add(new THREE.Vector3(0, 0.6, 0)));
         playTone("floor");
         spawnRipple(floorHit, "#2f7d52");
         spawnBurst(floorHit.clone().add(new THREE.Vector3(0, 0.18, 0)), ["#a8bc99", "#f0cf82"], 7);
-        bear.target.set(clamp(floorHit.x, -5.6, 5.9), 0, clamp(floorHit.z, -1.9, 3.9));
-        bear.state = "walk";
-        setPetBubble(bear, "🐻 熊哥来了", 2.72, elapsed + 2.2);
+        if (activeScene.id === "office"
+          && Math.abs(floorHit.x) < 6.5 && floorHit.z > -2.3 && floorHit.z < 4.65) {
+          bear.target.set(clamp(floorHit.x, -5.6, 5.9), 0, clamp(floorHit.z, -1.9, 3.9));
+          bear.state = "walk";
+          setPetBubble(bear, "🐻 熊哥来了", 2.72, elapsed + 2.2);
+        }
       }
     };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      desiredRadius = clamp(desiredRadius + e.deltaY * 0.012, 5.5, 17);
+      desiredRadius += e.deltaY * 0.012;
+      clampDesired();
       userZoomed = true;
+      vel.radius = 0;
     };
     el.addEventListener("pointerdown", onPointerDown);
     el.addEventListener("pointermove", onPointerMove);
     el.addEventListener("pointerup", onPointerUp);
     el.addEventListener("pointercancel", onPointerUp);
     el.addEventListener("wheel", onWheel, { passive: false });
+    const onDblClick = (e: MouseEvent) => {
+      if (performance.now() - lastToggleAt < 700) return;
+      if (pendingTap) { window.clearTimeout(pendingTap.timer); pendingTap = null; }
+      toggleZoom({ x: e.clientX, y: e.clientY });
+    };
+    el.addEventListener("dblclick", onDblClick);
 
     const resize = () => {
       const w = mount.clientWidth || 360;
@@ -3209,8 +3398,7 @@ export function Office3D({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       if (!userZoomed && stateRef.current.viewMode === "panorama") {
-        desiredRadius = (camera.aspect < 0.95 ? 21.2 : camera.aspect < 1.25 ? 17.4 : 15.6)
-          * activeScene.radiusScale;
+        desiredRadius = panoramaRadius();
       }
     };
     resize();
@@ -3237,7 +3425,7 @@ export function Office3D({
           chooseLeisure(rig, true);
         }
       }
-      userZoomed = false;
+      resetView();
       resize();
       if (!isOffice && def.glbUrl && beachState === "idle") {
         beachState = "loading";
@@ -3261,7 +3449,7 @@ export function Office3D({
           // 加载失败不留空场：办公室环境先顶上，并明说
           if (activeScene.id === def.id) {
             for (const obj of officeObjects) obj.visible = true;
-            setSceneLoad("⚠️ 度假场景模型加载失败，已暂显办公室，点「办公室」再切回可重试");
+            setSceneLoad("⚠️ 沙滩场景模型加载失败，已暂显办公室，点「办公室」再切回可重试");
             beachState = "idle";
           }
         });
@@ -3486,6 +3674,8 @@ export function Office3D({
         if (summon && summon.nonce !== lastSummonNonce) {
           lastSummonNonce = summon.nonce;
           summonMuse();
+          const spot = activeScene.museSpot;
+          focusOn(new THREE.Vector3(spot.x, (spot.y ?? 0) + 0.95, spot.z), true);
         }
       }
 
@@ -3679,26 +3869,60 @@ export function Office3D({
         }
       }
 
-      /* 相机：全景 / 跟随选中成员 */
+      /* 相机：全景（可聚焦/放大/平移）/ 跟随选中成员；惯性滑行 + 阻尼跟随 */
       if (mode !== lastMode) {
         lastMode = mode;
-        userZoomed = false;
-        if (mode === "patrol") desiredRadius = 6.4;
-        else resize();
+        if (mode === "patrol") {
+          focusPoint = null;
+          zoomedIn = false;
+          savedView = null;
+          desiredRadius = 6.4;
+        } else {
+          resetView();
+          resize();
+        }
       }
       if (mode === "patrol") {
         const rig = rigs.get(selected);
         if (rig) desiredTarget.set(rig.root.position.x, rig.root.position.y + 0.95, rig.root.position.z);
+      } else if (focusPoint) {
+        desiredTarget.copy(focusPoint);
       } else {
         desiredTarget.set(...activeScene.camTarget);
       }
-      camTarget.lerp(desiredTarget, 1 - Math.exp(-4.5 * dt));
-      orbit.radius = damp(orbit.radius, desiredRadius, 4.5, dt);
+      if (pointers.size === 0 && dt > 0) {
+        const sliding = Math.abs(vel.theta) > 0.002 || Math.abs(vel.phi) > 0.002
+          || Math.abs(vel.radius) > 0.01 || vel.pan.lengthSq() > 0.0004;
+        if (sliding) {
+          desiredOrbit.theta += vel.theta * dt;
+          desiredOrbit.phi += vel.phi * dt;
+          desiredRadius += vel.radius * dt;
+          if (vel.pan.lengthSq() > 0.0004) {
+            desiredTarget.addScaledVector(vel.pan, dt);
+            if (focusPoint) focusPoint.addScaledVector(vel.pan, dt);
+          }
+          const decay = Math.exp(-3.4 * dt);
+          vel.theta *= decay;
+          vel.phi *= decay;
+          vel.radius *= decay;
+          vel.pan.multiplyScalar(decay);
+          clampDesired();
+          if (desiredOrbit.theta <= THETA_MIN || desiredOrbit.theta >= THETA_MAX) vel.theta = 0;
+          if (desiredOrbit.phi <= PHI_MIN || desiredOrbit.phi >= PHI_MAX) vel.phi = 0;
+          if (desiredRadius <= MIN_RADIUS || desiredRadius >= panoramaRadius()) vel.radius = 0;
+        }
+      }
+      clampDesired();
+      camTarget.lerp(desiredTarget, 1 - Math.exp(-6.5 * dt));
+      orbit.theta = damp(orbit.theta, desiredOrbit.theta, 11, dt);
+      orbit.phi = damp(orbit.phi, desiredOrbit.phi, 11, dt);
+      orbit.radius = damp(orbit.radius, desiredRadius, 7, dt);
       camera.position.set(
         camTarget.x + orbit.radius * Math.sin(orbit.phi) * Math.sin(orbit.theta),
         camTarget.y + orbit.radius * Math.cos(orbit.phi),
         camTarget.z + orbit.radius * Math.sin(orbit.phi) * Math.cos(orbit.theta),
       );
+      if (camera.position.y < 0.55) camera.position.y = 0.55;
       camera.lookAt(camTarget);
       renderer.render(scene, camera);
     };
@@ -3714,6 +3938,8 @@ export function Office3D({
       el.removeEventListener("pointerup", onPointerUp);
       el.removeEventListener("pointercancel", onPointerUp);
       el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("dblclick", onDblClick);
+      if (pendingTap) window.clearTimeout(pendingTap.timer);
       scene.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
         if (mesh.geometry) mesh.geometry.dispose();
