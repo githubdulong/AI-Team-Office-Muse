@@ -4,12 +4,12 @@ import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
 import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
 import {
   BedDouble, Brain, Building2, Check, ClipboardList, Coffee, Copy,
-  Crown, Footprints, Loader2, MessageSquare, Moon, Pencil, Pin, RotateCcw, Send,
-  Sun, SunMoon, Trash2, TriangleAlert, Trophy, Users, X, Zap,
+  Crosshair, Footprints, Loader2, Maximize, MessageSquare, Minus, Moon, Pencil, Pin, Plus, RotateCcw, Send,
+  Sun, SunMoon, Trash2, TriangleAlert, Trophy, Users, X, Zap
 } from "lucide-react";
 import type { Actions } from "../../server/src/actions";
 import { api, type ApiResponse } from "./api";
-import { BEAR_INFO, FISH_CREW, Office3D, SCENE_REGISTRY, type MemberStatus, type SceneId, type SceneTheme, type TapTarget } from "./Office3D";
+import { BEAR_INFO, FISH_CREW, Office3D, SCENE_REGISTRY, type MemberStatus, type SceneId, type SceneTheme, type TapTarget, type ZoomAction } from "./Office3D";
 import museAvatar from "./assets/avatars/muse.png";
 import xiaohongAvatar from "./assets/avatars/xiaohong.png";
 import xiaoheiAvatar from "./assets/avatars/xiaohei.png";
@@ -208,18 +208,25 @@ const MEMBER_QUICK: Record<string, string[]> = {
 };
 
 function DialogueSheet({
-  dialogue, members, dispatching, onClose, onSend,
+  dialogue, members, activity, dispatches, dispatching, onClose, onSend, onBubble, onRest,
 }: {
   dialogue: TapTarget & { nonce: number };
   members: Member[];
+  activity?: string;
+  dispatches: Dispatch[];
   dispatching: boolean;
   onClose: () => void;
   onSend: (memberKey: string, task: string, via: Via, notice?: string) => void;
+  onBubble: (key: string, text: string) => void;
+  onRest: (key: string) => void;
 }) {
   const [task, setTask] = useState("");
   const [via, setVia] = useState<Via>("direct");
   const [pick, setPick] = useState("muse");
   const [error, setError] = useState("");
+  const [messages, setMessages] = useState<{ from: "me" | "them"; text: string }[]>([
+    { from: "them", text: dialogue.line },
+  ]);
   const member = members.find((m) => m.key === dialogue.key);
   const fish = FISH_CREW.find((f) => f.key === dialogue.key);
   const title = dialogue.kind === "member" ? (member?.title ?? "")
@@ -233,6 +240,73 @@ function DialogueSheet({
   const targetKey = dialogue.kind === "member" ? dialogue.key
     : dialogue.kind === "chairman" ? pick : "muse";
   const targetName = members.find((m) => m.key === targetKey)?.name ?? "";
+  const myDispatches = member ? dispatches.filter((d) => d.memberKey === member.key) : [];
+  const openDispatch = myDispatches.find((d) => d.state === "queued" || d.state === "running");
+  const latestDispatch = myDispatches[0];
+  const statusText = dialogue.kind === "member" && member
+    ? `${activity ?? STATUS_META[member.status].label} · 已完成 ${member.completed} 件`
+    : dialogue.kind === "chairman" ? "二楼办公室喝茶 · 全员听令"
+    : dialogue.kind === "fish" ? "一楼左前角迎宾中"
+    : "办公室巡逻中";
+
+  const reply = (text: string) => {
+    setMessages((prev) => [...prev.slice(-7), { from: "them" as const, text }]);
+    onBubble(dialogue.key, text);
+  };
+  /* 快捷聊：回复基于真实状态/派活记录，同时进头顶气泡和对话卡 */
+  const chat = (question: string) => {
+    setMessages((prev) => [...prev.slice(-7), { from: "me" as const, text: question }]);
+    if (dialogue.kind === "chairman") {
+      const busy = members.filter((m) => m.status === "working" || m.status === "thinking");
+      const done = members.reduce((sum, m) => sum + m.completed, 0);
+      reply(question.includes("休息")
+        ? "我喝着茶呢，不累。倒是你，董事长也歇会儿。"
+        : `全员 ${members.length} 人，${busy.length} 人执行中，累计完成 ${done} 件。${busy.length ? `正在干活：${busy.map((m) => m.name).join("、")}。` : "现在没人接单，点谁谁上楼听令。"}`);
+      return;
+    }
+    if (dialogue.kind === "fish" || dialogue.kind === "bear") {
+      reply(question.includes("休息")
+        ? "收到！我这就喊大家轮流歇会儿，董事长放心。"
+        : question.includes("拍板")
+          ? "暂时没有要拍板的，办公室一切正常。"
+          : dialogue.kind === "fish"
+            ? "迎宾中，谁来都先过我这关。办公室风平浪静。"
+            : "巡逻中，茶水间、杂物间、厕所都安全，董事长放心。");
+      return;
+    }
+    if (!member) return;
+    if (question.includes("休息")) {
+      if (member.status === "working" || member.status === "thinking") {
+        reply(`谢谢董事长，我手头还有活（${openDispatch?.task ?? "执行中"}），干完再休息。`);
+      } else if (member.status === "rest") {
+        reply("我已经在休息啦，谢谢董事长关心。");
+      } else {
+        onRest(member.key);
+        reply("谢谢董事长，我去沙发休息一下，有事随时喊我。");
+      }
+      return;
+    }
+    if (question.includes("拍板")) {
+      const failed = myDispatches.find((d) => d.state === "failed");
+      reply(failed
+        ? `有一笔失败的派单需要您拍板：「${failed.task}」，原因在派活记录里。`
+        : openDispatch
+          ? `暂时不用拍板，我正在处理「${openDispatch.task}」，有结果马上汇报。`
+          : "暂时没有需要拍板的，我随时待命。");
+      return;
+    }
+    if (question.includes("进度")) {
+      reply(openDispatch
+        ? `正在${openDispatch.state === "queued" ? "排队接单" : "执行"}：「${openDispatch.task}」，${openDispatch.result ?? "进度实时更新中"}。`
+        : latestDispatch
+          ? `最近一笔「${latestDispatch.task}」${DISPATCH_STATE_META[latestDispatch.state].label}，累计完成 ${member.completed} 件。`
+          : `还没接过单，累计完成 ${member.completed} 件，董事长尽管派活。`);
+      return;
+    }
+    reply(openDispatch
+      ? `忙着「${openDispatch.task}」呢，${activity ?? "执行中"}。`
+      : `现在${activity ?? STATUS_META[member.status].label}，没接单，董事长有活尽管派。`);
+  };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -240,53 +314,95 @@ function DialogueSheet({
       setError("先写指令内容再下达");
       return;
     }
+    setError("");
+    const text = task.trim();
+    setMessages((prev) => [...prev.slice(-7), { from: "me" as const, text }]);
     if (dialogue.kind === "fish" || dialogue.kind === "bear") {
-      onSend("muse", `【${dialogue.name}传话】${task.trim()}`, "direct",
+      onSend("muse", `【${dialogue.name}传话】${text}`, "direct",
         `${dialogue.name} 已传话给 Muse 总经理，真实下发执行`);
+      reply("收到！我这就传话给 Muse 总经理，真实下发执行。");
     } else {
-      onSend(targetKey, task.trim(), targetKey === "muse" ? "direct" : via);
+      onSend(targetKey, text, targetKey === "muse" ? "direct" : via);
+      reply(dialogue.kind === "chairman"
+        ? `好，安排 ${targetName} 去办，我盯着验收。`
+        : "收到，董事长，马上办。进度在派活记录里实时更新。");
     }
-    onClose();
+    setTask("");
   };
 
   return (
     <div
       role="dialog"
       aria-label={`与${dialogue.name}对话下指令`}
-className="fixed inset-x-3 bottom-24 z-30 mx-auto max-w-xl rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-4"
+      className="fixed inset-x-3 bottom-24 z-30 mx-auto max-h-[72dvh] max-w-xl overflow-y-auto rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-4"
     >
       <div className="flex items-start gap-3">
         {dialogue.kind === "fish" ? <FishAvatar specKey={dialogue.key} />
           : dialogue.kind === "bear" ? <BearAvatar />
           : dialogue.kind === "chairman" ? (
-            <span className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full bg-[var(--soft)] text-[var(--text)]">
-              <Crown size={26} aria-hidden />
-            </span>
+            <img
+              src={chairmanAvatar}
+              alt=""
+              aria-hidden
+              className="shrink-0 rounded-full object-cover"
+              style={{ width: 52, height: 52 }}
+            />
           ) : member ? <Avatar member={member} size={52} /> : null}
         <div className="min-w-0 flex-1">
           <h2 className="text-[15px] font-medium leading-tight">{dialogue.name}</h2>
           <p className="text-xs text-[var(--dim)]">{title}</p>
-          <p className="mt-1.5 rounded-2xl rounded-tl-md bg-[var(--soft)] px-3 py-2 text-sm leading-relaxed">
-            {dialogue.line}
+          <p className="mt-0.5 flex items-center gap-1.5 text-xs text-[var(--dim)]">
+            <span
+              className="h-2 w-2 shrink-0 rounded-full"
+              style={{ background: member ? activityColor(activity, member.status) : "#c9a355" }}
+              aria-hidden
+            />
+            {statusText}
           </p>
         </div>
         <button
           type="button"
-          aria-label="关闭对话"
+          aria-label="结束对话"
           onClick={onClose}
-          className="shrink-0 rounded-full bg-[var(--soft)] p-2 text-[var(--dim)]"
+          className="shrink-0 rounded-full bg-[var(--soft)] px-3 py-1.5 text-xs font-medium text-[var(--dim)]"
         >
-          <X size={17} aria-hidden />
+          结束
         </button>
       </div>
 
-      <div className="mt-3 flex flex-wrap gap-1.5" aria-label="快捷指令">
+      <div className="mt-3 space-y-1.5" aria-label="对话记录" aria-live="polite">
+        {messages.map((msg, i) => (
+          <div key={i} className={msg.from === "me" ? "flex justify-end" : "flex justify-start"}>
+            <p className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm leading-relaxed ${
+              msg.from === "me"
+                ? "rounded-br-md bg-[#2e4a3f] text-white"
+                : "rounded-tl-md bg-[var(--soft)] text-[var(--text)]"
+            }`}>
+              {msg.text}
+            </p>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-3 flex flex-wrap gap-1.5" aria-label="快捷聊">
+        {["最近忙什么？", "汇报一下进度", "有什么需要我拍板的？", "辛苦了，休息一下"].map((text) => (
+          <button
+            key={text}
+            type="button"
+            onClick={() => chat(text)}
+            className="rounded-full bg-[var(--soft)] px-3 py-1.5 text-xs font-medium text-[var(--text)] transition"
+          >
+            {text}
+          </button>
+        ))}
+      </div>
+      <div className="mt-1.5 flex flex-wrap gap-1.5" aria-label="快捷指令">
         {quick.map((text) => (
           <button
             key={text}
             type="button"
             onClick={() => setTask(text)}
-            className="rounded-full bg-[var(--soft)] px-3 py-1.5 text-xs font-medium text-[var(--text)] transition"
+            className="rounded-full border border-[var(--border)] px-3 py-1.5 text-xs font-medium text-[var(--dim)] transition"
           >
             {text}
           </button>
@@ -319,7 +435,7 @@ className="fixed inset-x-3 bottom-24 z-30 mx-auto max-w-xl rounded-3xl border bo
         <label htmlFor="dialogue-task" className="text-sm font-medium">
           {dialogue.kind === "fish" || dialogue.kind === "bear"
             ? `让${dialogue.name}传话给 Muse 总经理`
-            : `下指令给 ${targetName}`}
+            : `对${dialogue.name}说…（下指令真实派单）`}
         </label>
         <div className="mt-1.5 flex gap-2">
           <input
@@ -328,16 +444,16 @@ className="fixed inset-x-3 bottom-24 z-30 mx-auto max-w-xl rounded-3xl border bo
             value={task}
             {...FIELDS.addDispatch.task}
             onChange={(e) => setTask(e.target.value)}
-            placeholder="写下指令，真实下发执行…"
-            className="min-w-0 flex-1 rounded-xl bg-[var(--soft)] px-3.5 py-2.5 text-[16px] text-[var(--text)] outline-none"
+            placeholder={`对${dialogue.name}说…`}
+            className="min-w-0 flex-1 rounded-full bg-[var(--soft)] px-4 py-2.5 text-[16px] text-[var(--text)] outline-none"
           />
           <button
             type="submit"
             disabled={dispatching}
-            className="flex shrink-0 items-center gap-1.5 rounded-full bg-[var(--sel-bg)] px-4 py-2.5 text-sm font-medium text-[var(--sel-text)] transition disabled:opacity-50"
+            className="flex shrink-0 items-center gap-1.5 rounded-full bg-[#2e4a3f] px-4 py-2.5 text-sm font-medium text-white transition disabled:opacity-50"
           >
             {dispatching ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Send size={16} aria-hidden />}
-            下指令
+            发送
           </button>
         </div>
         {targetKey !== "muse" && dialogue.kind !== "fish" && dialogue.kind !== "bear" && (
@@ -410,6 +526,11 @@ export function App() {
   const sceneTheme: SceneTheme = themeMode === "auto" ? autoTheme : themeMode;
   const [dialogue, setDialogue] = useState<(TapTarget & { nonce: number }) | null>(null);
   const [summonEvent, setSummonEvent] = useState<{ key: string; nonce: number } | null>(null);
+  const [bubbleEvent, setBubbleEvent] = useState<{ key: string; text: string; nonce: number } | null>(null);
+  const [zoomEvent, setZoomEvent] = useState<{ action: ZoomAction; nonce: number } | null>(null);
+  const [zoomLevel, setZoomLevel] = useState(1);
+  const nonceRef = useRef(0);
+  const nextNonce = () => Date.now() * 1000 + (nonceRef.current = (nonceRef.current + 1) % 1000);
   const [activities, setActivities] = useState<Record<string, string>>({});
   const [dispatchEvent, setDispatchEvent] = useState<{
     key: string; task: string; via: Via; nonce: number;
@@ -442,7 +563,7 @@ export function App() {
       api.addDispatch({ memberKey: args.memberKey, task: args.task, via: args.via }),
     onSuccess: (result, args) => {
       invalidate();
-      setDispatchEvent({ key: args.memberKey, task: args.task, via: args.via, nonce: Date.now() });
+      setDispatchEvent({ key: args.memberKey, task: args.task, via: args.via, nonce: nextNonce() });
       const name = state.data?.members.find((m) => m.key === args.memberKey)?.name ?? "";
       showNotice(
         result.ok
@@ -617,7 +738,7 @@ export function App() {
               </div>
 
               {/* 画布按场景投影比例（约 8:5）定高，填满不留空白、不裁切 */}
-              <div className={`w-full ${sceneId === "beach" ? "aspect-[13/5]" : "aspect-[8/5]"}`}>
+              <div className={`relative w-full ${sceneId === "beach" ? "aspect-[13/5]" : "aspect-[8/5]"}`}>
                 <Office3D
                   members={data.members}
                   selectedKey={selected.key}
@@ -627,9 +748,57 @@ export function App() {
                   dispatchEvent={dispatchEvent}
                   onSelect={selectMember}
                   onActivities={onActivities}
-                  onTapCharacter={(target) => setDialogue({ ...target, nonce: Date.now() })}
+                  onTapCharacter={(target) => setDialogue({ ...target, nonce: nextNonce() })}
                   summonEvent={summonEvent}
+                  bubbleEvent={bubbleEvent}
+                  zoomEvent={zoomEvent}
+                  onGuide={showNotice}
+                  onZoomLevel={setZoomLevel}
                 />
+                {/* 缩放控制：放大很多倍到人物近景 / 缩小 / 回全景 / 聚焦选中成员 */}
+                <div className="absolute right-2 top-2 flex flex-col items-center gap-1.5" role="group" aria-label="镜头缩放">
+                  <button
+                    type="button"
+                    aria-label="放大镜头"
+                    onClick={() => setZoomEvent({ action: "in", nonce: nextNonce() })}
+                    className="flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur transition active:scale-95"
+                  >
+                    <Plus size={18} aria-hidden />
+                  </button>
+                  <span
+                    aria-label={`当前放大 ${zoomLevel.toFixed(1)} 倍`}
+                    className="rounded-full bg-black/55 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-white backdrop-blur"
+                  >
+                    {zoomLevel.toFixed(1)}×
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="缩小镜头"
+                    onClick={() => setZoomEvent({ action: "out", nonce: nextNonce() })}
+                    className="flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur transition active:scale-95"
+                  >
+                    <Minus size={18} aria-hidden />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`聚焦${selected.name}近景`}
+                    onClick={() => setZoomEvent({ action: "focusSelected", nonce: nextNonce() })}
+                    className="flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur transition active:scale-95"
+                  >
+                    <Crosshair size={17} aria-hidden />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="回全景"
+                    onClick={() => setZoomEvent({ action: "reset", nonce: nextNonce() })}
+                    className="flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur transition active:scale-95"
+                  >
+                    <Maximize size={16} aria-hidden />
+                  </button>
+                </div>
+                <p className="pointer-events-none absolute bottom-2 left-2 rounded-full bg-black/45 px-2.5 py-1 text-[10px] font-medium text-white backdrop-blur">
+                  点地面引导走动 · 捏合/双击放大 · 放大后拖动看细节
+                </p>
               </div>
 
               <StatusTicker
@@ -644,7 +813,7 @@ export function App() {
                   })),
                   { color: "#f5c518", name: "鱼鱼小队", text: "左前角小迎宾 · 见人主动招呼" },
                   { color: "#e3b83c", name: "熊哥", text: "小熊保镖巡逻 · 见人让路敬礼" },
-                  { color: "#c7c7cc", name: "", text: "点人物对话下指令 · 点其他地方聚焦 · 双击空白放大/还原 · 走路绕家具不穿模 · 见面打招呼让路" },
+                  { color: "#c7c7cc", name: "", text: "点地面箭头引导选中成员走动 · 捏合/双击放大很多倍看细节 · 点人物气泡对话上楼听令 · 见面打招呼让路" },
                 ]}
               />
             </section>
@@ -657,11 +826,11 @@ export function App() {
                   aria-pressed={selected.key === m.key}
                   onClick={() => {
                     selectMember(m.key);
-                    setSummonEvent({ key: m.key, nonce: Date.now() });
+                    setSummonEvent({ key: m.key, nonce: nextNonce() });
                     setDialogue({
                       kind: "member", key: m.key, name: m.name,
                       line: sceneId === "beach" ? "收到，我这就到董事长面前听令。" : "收到，我这就上楼到董事长面前听令。",
-                      nonce: Date.now(),
+                      nonce: nextNonce(),
                     });
                   }}
                   className={`flex h-12 w-full min-w-0 items-center gap-2 rounded-2xl border px-2.5 text-left transition ${
@@ -693,7 +862,7 @@ export function App() {
                   line: sceneId === "beach"
                     ? "嗯，我在沙滩椅上喝茶看海。说吧，派给谁、干什么？"
                     : "嗯，我在二楼办公室喝茶。说吧，派给谁、干什么？",
-                  nonce: Date.now(),
+                  nonce: nextNonce(),
                 })}
                 className="flex h-12 w-full min-w-0 items-center gap-2 rounded-2xl border border-transparent bg-[var(--surface)] px-2.5 text-left text-[var(--dim)] transition"
               >
@@ -820,10 +989,14 @@ export function App() {
           key={`${dialogue.kind}-${dialogue.key}-${dialogue.nonce}`}
           dialogue={dialogue}
           members={data.members}
+          activity={activities[dialogue.key]}
+          dispatches={data.dispatches}
           dispatching={addDispatch.isPending}
           onClose={() => setDialogue(null)}
           onSend={(memberKey, task, via, noticeText) =>
             addDispatch.mutate({ memberKey, task, via, notice: noticeText })}
+          onBubble={(key, text) => setBubbleEvent({ key, text, nonce: nextNonce() })}
+          onRest={(key) => setStatus.mutate({ key, status: "rest" })}
         />
       )}
 

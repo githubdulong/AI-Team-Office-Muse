@@ -21,8 +21,21 @@ export const OFFICE_OBSTACLES_F1: Obstacle[] = [
   // 绿植隔断 + 立柱（±3.45 两处留过道，成员经此绕进工位区，不穿隔断）
   ...[-5.75, -1.15, 1.15, 5.75].map((x) => boxOb(x, -0.1, 0.525, 0.19)),
   ...[-5.35, -1.15, 1.15, 5.75].map((x) => boxOb(x, -0.05, 0.09, 0.09)),
-  // 后排房间前墙（杂物间/卫生间/茶水间/财务室，成员不进屋，整墙实体）
-  { kind: "box", minX: -5.38, maxX: 6.62, minZ: -3.16, maxZ: -3.0 },
+  // 后排房间前墙（杂物间/卫生间/茶水间/财务室）：墙体实体，只留四扇门洞
+  // 门洞中心 -4.3/-1.8/1.4/4.9、宽 1.02，进屋必须走门口（门近人自动开）
+  ...[[-5.38, -4.81], [-3.79, -2.31], [-1.29, 0.89], [1.91, 4.39], [5.41, 6.62]]
+    .map(([minX, maxX]) => ({ kind: "box" as const, minX: minX!, maxX: maxX!, minZ: -3.16, maxZ: -3.0 })),
+  // 房间隔墙（x -3.2/-0.4/3.2，z -4.63..-3.09）：跨房间只能出门再进门
+  ...[-3.2, -0.4, 3.2].map((x) => boxOb(x, -3.86, 0.06, 0.77)),
+  // 房间内家具：杂物货架 / 马桶 / 洗手台 / 茶水柜台 / 冰箱 / 财务桌 / 保险柜 / 文件柜
+  boxOb(-4.3, -4.35, 0.9, 0.25),
+  circleOb(-2.35, -4.25, 0.32),
+  boxOb(-1.25, -4.3, 0.38, 0.26),
+  boxOb(1.15, -4.3, 0.85, 0.3),
+  boxOb(2.72, -4.28, 0.34, 0.34),
+  boxOb(4.75, -4.15, 0.75, 0.38),
+  boxOb(5.85, -4.25, 0.36, 0.34),
+  boxOb(3.85, -4.35, 0.32, 0.26),
   // 左侧楼梯本体（上下楼走楼梯段，不从侧面穿）
   boxOb(-6.0, -0.59, 0.56, 1.83),
   // 阅读区：书柜 / 单人椅 / 沙发 / 茶几 / 落地灯
@@ -45,9 +58,9 @@ export const OFFICE_OBSTACLES_F1: Obstacle[] = [
   boxOb(5.75, -0.85, 0.55, 0.3),
   boxOb(2.25, 4.25, 0.38, 0.11),
   circleOb(4.35, 4.15, 0.16),
-  // 茶水间门口：吧凳 + 饮水机
-  circleOb(1.05, -2.62, 0.28),
-  circleOb(1.78, -2.62, 0.28),
+  // 茶水间门口：吧凳 + 饮水机（吧凳半径留出门道，别把茶水间门封死）
+  circleOb(0.72, -2.62, 0.24),
+  circleOb(2.08, -2.62, 0.24),
   boxOb(2.62, -2.78, 0.2, 0.2),
   // 盆栽绿植
   circleOb(-6.05, 4.25, 0.32),
@@ -144,7 +157,7 @@ export function segmentBlocked(
 }
 
 export interface NavBounds { minX: number; maxX: number; minZ: number; maxZ: number }
-export const F1_BOUNDS: NavBounds = { minX: -6.45, maxX: 6.45, minZ: -2.98, maxZ: 4.72 };
+export const F1_BOUNDS: NavBounds = { minX: -6.45, maxX: 6.45, minZ: -4.42, maxZ: 4.72 };
 export const F2_BOUNDS: NavBounds = { minX: -6.5, maxX: 6.55, minZ: -4.62, maxZ: -0.18 };
 
 const CELL = 0.15;
