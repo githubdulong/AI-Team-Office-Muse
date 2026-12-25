@@ -536,35 +536,31 @@ export function App() {
                 </div>
               </div>
 
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 overflow-hidden bg-black/70 py-2">
-                <div className="office-ticker-track flex w-max gap-8 whitespace-nowrap px-4 text-xs font-medium text-white/95">
-                  {[0, 1].map((copy) => (
-                    <span key={copy} aria-hidden={copy === 1} className="flex gap-8">
-                      <span className="flex items-center gap-1.5">
-                        <span className="h-2 w-2 rounded-full bg-white" aria-hidden />
-                        <span className="font-medium">董事长 MuTu</span>
-                        <span className="text-white/75">{sceneId === "beach" ? "沙滩椅喝茶看海 · 点 Muse 到面前听令" : "二楼办公室喝茶 · 点 Muse 上楼听令"}</span>
-                      </span>
-                      {data.members.map((m) => (
-                        <span key={m.key} className="flex items-center gap-1.5">
-                          <span className="h-2 w-2 rounded-full" style={{ background: m.color }} aria-hidden />
-                          <span className="font-medium">{m.name}</span>
-                          <span className="text-white/75">{activities[m.key] ?? STATUS_META[m.status].label}</span>
-                        </span>
-                      ))}
-                      <span className="flex items-center gap-1.5">
-                        <span className="h-2 w-2 rounded-full bg-[#f5c518]" aria-hidden />
-                        <span className="font-medium">鱼鱼小队</span>
-                        <span className="text-white/75">一楼迎宾 · Happy EveryDay</span>
-                      </span>
-                      <span className="flex items-center gap-1.5">
-                        <span className="h-2 w-2 rounded-full bg-[#e3b83c]" aria-hidden />
-                        <span className="font-medium">熊哥</span>
-                        <span className="text-white/75">墨镜保镖巡逻中</span>
-                      </span>
-                      <span className="text-white/60">单击聚焦 · 双击放大/还原 · 点人物对话下指令 · 拖动旋转 · 两指平移捏合</span>
+              <div className="bg-[#1c1c1e] px-3 py-2.5">
+                <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[11px] font-medium leading-4 text-white/95">
+                  <span className="flex items-center gap-1.5">
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-white" aria-hidden />
+                    <span className="font-medium">董事长 MuTu</span>
+                    <span className="text-white/75">{sceneId === "beach" ? "沙滩椅喝茶看海 · 点 Muse 到面前听令" : "二楼办公室喝茶 · 点 Muse 上楼听令"}</span>
+                  </span>
+                  {data.members.map((m) => (
+                    <span key={m.key} className="flex items-center gap-1.5">
+                      <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: m.color }} aria-hidden />
+                      <span className="font-medium">{m.name}</span>
+                      <span className="text-white/75">{activities[m.key] ?? STATUS_META[m.status].label}</span>
                     </span>
                   ))}
+                  <span className="flex items-center gap-1.5">
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-[#f5c518]" aria-hidden />
+                    <span className="font-medium">鱼鱼小队</span>
+                    <span className="text-white/75">左前角小迎宾 · 见人主动招呼</span>
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-[#e3b83c]" aria-hidden />
+                    <span className="font-medium">熊哥</span>
+                    <span className="text-white/75">小熊保镖巡逻 · 见人让路敬礼</span>
+                  </span>
+                  <span className="text-white/60">点人物对话下指令 · 点其他地方聚焦 · 双击空白放大/还原 · 走路绕家具不穿模 · 见面打招呼让路</span>
                 </div>
               </div>
             </section>

@@ -10,6 +10,11 @@ import codexModel from "./assets/models/codex.glb";
 import minisModel from "./assets/models/minis.glb";
 import chairmanModel from "./assets/models/chairman.glb";
 import beachModel from "./assets/models/beach.glb";
+import {
+  findPath, resolveCollision, segmentBlocked,
+  OFFICE_OBSTACLES_F1, OFFICE_OBSTACLES_F2, F1_BOUNDS, F2_BOUNDS,
+  type Obstacle,
+} from "./nav";
 
 export type MemberStatus = "idle" | "thinking" | "working" | "rest";
 export type SceneTheme = "day" | "night";
@@ -159,7 +164,7 @@ const LEISURE_SPOTS: Spot[] = [
   { id: "treadmill", x: 4.88, z: 2.3, heading: -0.22, pose: "treadmill", label: "跑步机运动中", bubble: "🏃 运动", walkLabel: "去运动", weight: 3 },
   { id: "stretch", x: 3.02, z: 3.42, heading: -0.18, pose: "stretch", label: "拉伸运动中", bubble: "🤸 拉伸", walkLabel: "去运动", weight: 3 },
   { id: "coffee", x: 1.05, z: -2.62, heading: Math.PI, pose: "coffee", label: "茶水间喝咖啡", bubble: "☕ 咖啡", walkLabel: "去茶水间", weight: 2 },
-  { id: "water", x: 2.35, z: -2.62, heading: Math.PI, pose: "stand", label: "茶水间喝水中", bubble: "💧 喝水", walkLabel: "去茶水间", weight: 1 },
+  { id: "water", x: 0.55, z: -2.5, heading: Math.PI, pose: "stand", label: "茶水间喝水中", bubble: "💧 喝水", walkLabel: "去茶水间", weight: 1 },
   { id: "whiteboard", x: -1.15, z: 2.32, heading: Math.PI, pose: "whiteboard", label: "看白板复盘中", bubble: "📋 复盘", walkLabel: "去看白板", weight: 2 },
   { id: "pod", x: 3.45, z: 0.45, heading: 2.2, pose: "talk", label: "圆桌碰头中", bubble: "💬 碰头", walkLabel: "去圆桌", weight: 2 },
   { id: "window", x: -4.85, z: 1.35, heading: -0.7, pose: "window", label: "楼梯口等 Muse", bubble: "🪜 楼梯口", walkLabel: "去楼梯口", weight: 1 },
@@ -170,8 +175,8 @@ const REST_SPOT: Spot = {
   label: "沙发休息中", bubble: "💤 休息", walkLabel: "回休息区", weight: 1,
 };
 const WANDER_POINTS: [number, number][] = [
-  [-3.4, 0.4], [-1.2, 1.15], [1.1, 0.35], [3.2, 1.2], [0.2, -0.85],
-  [-4.3, -0.9], [4.35, -0.55], [1.9, 1.9], [-2.1, -0.7], [0.6, 2.15],
+  [-3.4, 0.4], [-1.2, 0.85], [1.1, 0.35], [3.6, 2.2], [0, 0.3],
+  [-4.6, 0.3], [4.6, 0.3], [1.9, 1.9], [-2.3, 0.3], [0.6, 2.15],
 ];
 const INITIAL_SPOT: Record<string, string> = {
   muse: "read1", xiaohong: "treadmill", xiaohei: "wander",
@@ -642,8 +647,8 @@ function buildChairman(scene: THREE.Scene): ChairmanRig {
   rig.ring.visible = false;
   rig.disc.visible = false;
   rig.nameplate.position.y = 1.78;
-  // 铭牌换金底
-  root.remove(rig.nameplate);
+  // 铭牌换金底（原铭牌挂在 rig.root 上，必须从那里摘，只留一块）
+  rig.root.remove(rig.nameplate);
   const plate = pillSprite("董事长 MuTu", {
     bg: "#24473a", fg: "#f0cf82", dot: "#c9a355", fontPx: 38, height: 0.3,
   });
@@ -927,20 +932,21 @@ interface BearRig {
   nextAdjustAt: number;
   state: "walk" | "pause";
   target: THREE.Vector3;
+  path: { x: number; z: number }[];
   timer: number;
   phase: number;
 }
 
 /* 巡逻走边线：避开工位区、休闲区、鱼鱼迎宾角和镜头正中，不挡人 */
 const BEAR_WAYPOINTS: [number, number][] = [
-  [5.95, 3.95], [5.9, 0.55], [5.75, -1.35], [3.6, 4.05], [0.6, 4.1],
-  [-2.5, 4.0], [-5.05, 2.35], [-5.15, 0.35], [2.2, 4.0], [5.95, 1.9],
+  [5.35, 4.1], [5.0, 0.6], [3.6, 4.05], [0.7, 3.6],
+  [-3.9, 1.5], [-4.95, 0.6], [2.2, 3.55],
 ];
 
 function buildBear(scene: THREE.Scene): BearRig {
   const root = new THREE.Group();
   // 熊哥明显缩小、靠边站，不碍事
-  root.position.set(5.95, 0, 3.95);
+  root.position.set(5.35, 0, 4.1);
   root.rotation.y = -0.5;
   root.scale.setScalar(0.7);
   const body = new THREE.Group();
@@ -1051,7 +1057,7 @@ function buildBear(scene: THREE.Scene): BearRig {
   return {
     root, body, armL, armR, head, shades, bubble: null, bubbleUntil: 0, reactUntil: 0,
     saluteUntil: 0, nextAdjustAt: 14,
-    state: "pause", target: new THREE.Vector3(5.9, 0, 0.55), timer: 6, phase: 0,
+    state: "pause", target: new THREE.Vector3(5.0, 0, 0.6), path: [], timer: 6, phase: 0,
   };
 }
 
@@ -1409,7 +1415,7 @@ function buildSecondFloor(scene: THREE.Scene, refs: ExtrasRefs) {
   wellGlass.position.set(-5.35, y + 0.48, -1.2);
   wellGlass.renderOrder = 6;
   scene.add(wellGlass);
-  for (const cx of [-5.35, -3.45, -1.15, 1.15, 3.45, 5.75]) {
+  for (const cx of [-5.35, -1.15, 1.15, 5.75]) {
     const column = cyl(0.07, 0.08, y, std("#2f5245", 0.5, 0.3), 14);
     column.position.set(cx, y / 2, -0.05);
     const collar = cyl(0.095, 0.095, 0.07, std("#c9a355", 0.4, 0.5), 14);
@@ -1709,7 +1715,6 @@ interface RoomRefs {
   glowMats: THREE.MeshBasicMaterial[];
   windowMats: THREE.MeshBasicMaterial[];
   signMat: THREE.MeshBasicMaterial;
-  papers: THREE.Mesh[];
   sun: THREE.DirectionalLight;
   hemi: THREE.HemisphereLight;
   fill: THREE.DirectionalLight;
@@ -1869,7 +1874,7 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
     clockHour: null as unknown as THREE.Mesh, clockMinute: null as unknown as THREE.Mesh,
     clockSecond: null as unknown as THREE.Mesh,
     pendantMats: [], glowMats: [], windowMats: [],
-    signMat: null as unknown as THREE.MeshBasicMaterial, papers: [],
+    signMat: null as unknown as THREE.MeshBasicMaterial,
     sun: null as unknown as THREE.DirectionalLight,
     hemi: null as unknown as THREE.HemisphereLight,
     fill: null as unknown as THREE.DirectionalLight,
@@ -2274,15 +2279,15 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
     scene.add(pendant);
   }
 
-  // 绿植隔断（留通道）
-  for (const px of [-5.75, -3.45, -1.15, 1.15, 3.45, 5.75]) {
+  // 绿植隔断（±3.45 两处留过道，成员绕进工位区，不穿隔断）
+  for (const px of [-5.75, -1.15, 1.15, 5.75]) {
     const planter = rbox(1.05, 0.38, 0.38, 0.05, std("#f3ead8", 0.6));
-    planter.position.set(px, 0.19, -0.35);
+    planter.position.set(px, 0.19, -0.1);
     scene.add(planter);
     for (let i = 0; i < 4; i++) {
       const leaf = ball(0.16, std(["#2f7d52", "#37935f", "#43a56b"][i % 3]!, 0.85), 14, 10);
       leaf.scale.set(1, 1.25, 0.8);
-      leaf.position.set(px - 0.36 + i * 0.24, 0.52 + (i % 2) * 0.09, -0.35);
+      leaf.position.set(px - 0.36 + i * 0.24, 0.52 + (i % 2) * 0.09, -0.1);
       scene.add(leaf);
     }
   }
@@ -2503,15 +2508,6 @@ function buildRoom(scene: THREE.Scene, members: OfficeMember[]): RoomRefs {
     scene.add(p);
   }
 
-  for (let i = 0; i < 6; i++) {
-    const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.32),
-      new THREE.MeshStandardMaterial({ color: "#fffdf6", roughness: 0.9, side: THREE.DoubleSide }));
-    paper.castShadow = true;
-    paper.userData.seed = i * 1.37;
-    refs.papers.push(paper);
-    scene.add(paper);
-  }
-
   return refs;
 }
 
@@ -2580,69 +2576,55 @@ function drawScreen(screen: ScreenRig, t: number, active: boolean) {
 
 /* ---------------- 行为路径 ---------------- */
 
-const GAP_X = [-5.75, -3.45, -1.15, 1.15, 3.45, 5.75];
-function nearestGap(x: number) {
-  let best = GAP_X[0]!;
-  for (const g of GAP_X) if (Math.abs(g - x) < Math.abs(best - x)) best = g;
-  return best;
-}
-/** 生成避开工位排与绿植隔断的路径；上下二楼自动走左侧楼梯 */
+/* 沙滩场景障碍物：GLB 加载后按网格包围盒提取（瞭望塔/小屋/冲浪板等实体），
+ * 成员在沙滩走路同样绕行，不穿模型。 */
+let beachObstacles: Obstacle[] = [];
+const BEACH_BOUNDS = { minX: -6.6, maxX: 6.6, minZ: -3.4, maxZ: 3.1 };
+const MEMBER_RADIUS = 0.18;
+const STAIR_APPROACH = { x: -5.0, z: 1.75 };
+
+/**
+ * 绕障路径：A* 绕开桌椅/电脑桌/白板/绿植/栏杆/楼梯等全部家具，
+ * 上下二楼走左侧楼梯（楼梯口在南侧接近，不从侧面穿楼梯）。
+ */
 function buildPath(
   from: THREE.Vector3,
   to: { x: number; z: number; y?: number },
   flat = false,
+  snapTarget = false,
 ): THREE.Vector3[] {
-  // 外接场景（海滩等）是平地：直达，不走办公室楼梯/工位间隙逻辑
-  if (flat) return [new THREE.Vector3(to.x, to.y ?? 0, to.z)];
+  if (flat) {
+    if (beachObstacles.length === 0) return [new THREE.Vector3(to.x, to.y ?? 0, to.z)];
+    return findPath(from, to, beachObstacles, BEACH_BOUNDS, MEMBER_RADIUS, { snapTarget })
+      .map((p) => new THREE.Vector3(p.x, to.y ?? 0, p.z));
+  }
   const toY = to.y ?? 0;
   const fromUp = from.y > 1;
   const toUp = toY > 1;
+  const stairMid = new THREE.Vector3(STAIR_X, FLOOR2_Y * 0.5, -0.55);
+  const stairBase = new THREE.Vector3(STAIR_BASE.x, 0, STAIR_BASE.z);
+  const stairTop = new THREE.Vector3(STAIR_TOP.x, STAIR_TOP.y, STAIR_TOP.z);
   if (fromUp && !toUp) {
-    // 先沿二楼走廊到楼梯口，下楼后再走一楼路径
-    const down: THREE.Vector3[] = [
-      new THREE.Vector3(STAIR_TOP.x, STAIR_TOP.y, STAIR_TOP.z),
-      new THREE.Vector3(STAIR_X, FLOOR2_Y * 0.5, -0.55),
-      new THREE.Vector3(STAIR_BASE.x, 0, STAIR_BASE.z),
-    ];
-    return [...down, ...buildPath(new THREE.Vector3(STAIR_BASE.x, 0, STAIR_BASE.z), to)];
+    const upstairs = findPath(from, STAIR_TOP, OFFICE_OBSTACLES_F2, F2_BOUNDS, MEMBER_RADIUS)
+      .map((p) => new THREE.Vector3(p.x, FLOOR2_Y, p.z));
+    const downstairs = findPath(STAIR_APPROACH, to, OFFICE_OBSTACLES_F1, F1_BOUNDS, MEMBER_RADIUS, { snapTarget })
+      .map((p) => new THREE.Vector3(p.x, 0, p.z));
+    return [...upstairs, stairMid, stairBase,
+      new THREE.Vector3(STAIR_APPROACH.x, 0, STAIR_APPROACH.z), ...downstairs];
   }
   if (!fromUp && toUp) {
-    const toStairs = buildPath(from, { x: STAIR_BASE.x, z: STAIR_BASE.z });
-    return [
-      ...toStairs,
-      new THREE.Vector3(STAIR_X, FLOOR2_Y * 0.5, -0.55),
-      new THREE.Vector3(STAIR_TOP.x, STAIR_TOP.y, STAIR_TOP.z),
-      new THREE.Vector3(to.x, toY, to.z),
-    ];
+    const downstairs = findPath(from, STAIR_APPROACH, OFFICE_OBSTACLES_F1, F1_BOUNDS, MEMBER_RADIUS)
+      .map((p) => new THREE.Vector3(p.x, 0, p.z));
+    const upstairs = findPath(STAIR_TOP, to, OFFICE_OBSTACLES_F2, F2_BOUNDS, MEMBER_RADIUS, { snapTarget })
+      .map((p) => new THREE.Vector3(p.x, toY, p.z));
+    return [...downstairs, stairBase, stairMid, stairTop, ...upstairs];
   }
   if (fromUp && toUp) {
-    return [
-      new THREE.Vector3(from.x, FLOOR2_Y, -2.85),
-      new THREE.Vector3(to.x, toY, -2.85),
-      new THREE.Vector3(to.x, toY, to.z),
-    ];
+    return findPath(from, to, OFFICE_OBSTACLES_F2, F2_BOUNDS, MEMBER_RADIUS, { snapTarget })
+      .map((p) => new THREE.Vector3(p.x, toY, p.z));
   }
-  const pts: THREE.Vector3[] = [];
-  const fromBehind = from.z < -0.75;
-  const toBehind = to.z < -0.75;
-  if (fromBehind && !toBehind) {
-    const gap = nearestGap(from.x);
-    pts.push(new THREE.Vector3(gap, 0, -2.35));
-    pts.push(new THREE.Vector3(gap, 0, 0.15));
-  } else if (!fromBehind && toBehind) {
-    const gap = nearestGap(to.x);
-    pts.push(new THREE.Vector3(gap, 0, 0.15));
-    pts.push(new THREE.Vector3(gap, 0, -2.35));
-  } else if (fromBehind && toBehind && Math.abs(from.x - to.x) > 1.6) {
-    pts.push(new THREE.Vector3(from.x, 0, -2.42));
-    pts.push(new THREE.Vector3(to.x, 0, -2.42));
-  }
-  const last = pts[pts.length - 1] ?? from;
-  if (!toBehind && Math.abs(last.z - to.z) > 1.7 && to.z > 1.6 && last.z < 0.6) {
-    pts.push(new THREE.Vector3(clamp(to.x * 0.75, -4.5, 4.5), 0, 1.0));
-  }
-  pts.push(new THREE.Vector3(to.x, 0, to.z));
-  return pts.filter((p, i) => i === 0 || p.distanceTo(pts[i - 1]!) > 0.12);
+  return findPath(from, to, OFFICE_OBSTACLES_F1, F1_BOUNDS, MEMBER_RADIUS, { snapTarget })
+    .map((p) => new THREE.Vector3(p.x, 0, p.z));
 }
 
 export function Office3D({
@@ -2913,7 +2895,7 @@ export function Office3D({
         setBubble(rig, spot.bubble);
         applyPoseClip(rig, "working");
       } else {
-        rig.path = buildPath(rig.root.position.clone(), spot, activeScene.id !== "office");
+        rig.path = buildPath(rig.root.position.clone(), spot, activeScene.id !== "office", spot.id.startsWith("social-"));
         rig.phaseState = "walking";
         rig.label = category === "desk" ? "去工位路上"
           : category === "summon" ? "上楼见董事长路上"
@@ -2955,7 +2937,7 @@ export function Office3D({
         setBubble(rig, "🚶 散步");
         applyPoseClip(rig, "idle");
       } else {
-        rig.path = buildPath(rig.root.position.clone(), { x: wx, z: wz }, activeScene.id !== "office");
+        rig.path = buildPath(rig.root.position.clone(), { x: wx, z: wz }, activeScene.id !== "office", true);
         rig.phaseState = "walking";
         rig.label = "散步中";
         setBubble(rig, "🚶 散步");
@@ -3242,10 +3224,14 @@ export function Office3D({
         const awayX = bear.root.position.x - rig.root.position.x;
         const awayZ = bear.root.position.z - rig.root.position.z;
         const len = Math.hypot(awayX, awayZ) || 1;
-        bear.target.set(
-          clamp(bear.root.position.x + (awayX / len) * 0.55, -5.2, 5.95), 0,
-          clamp(bear.root.position.z + (awayZ / len) * 0.55, -1.5, 4.05),
-        );
+        const sideStep = {
+          x: clamp(bear.root.position.x + (awayX / len) * 0.55, -5.2, 5.95),
+          z: clamp(bear.root.position.z + (awayZ / len) * 0.55, -1.5, 4.05),
+        };
+        if (!segmentBlocked(bear.root.position, sideStep, OFFICE_OBSTACLES_F1, 0.3)) {
+          bear.target.set(sideStep.x, 0, sideStep.z);
+          bear.path = [];
+        }
         bear.root.rotation.y = Math.atan2(-awayX, -awayZ);
         setPetBubble(bear, "🐻 您先请", 2.72, now + 2.4);
         if (rig.category === "leisure" && rig.phaseState === "walking" && now >= rig.greetUntil) {
@@ -3274,7 +3260,7 @@ export function Office3D({
           rig.category = "leisure";
           rig.targetPose = "stand";
           rig.wanderLeft = 3;
-          rig.path = buildPath(rig.root.position.clone(), { x: 2.4, z: 0.5 });
+          rig.path = buildPath(rig.root.position.clone(), { x: 1.9, z: 1.9 }, false, true);
           rig.phaseState = "walking";
           rig.label = "散步中";
           setBubble(rig, "🚶 散步");
@@ -3284,6 +3270,16 @@ export function Office3D({
       }
     }
     publishActivities();
+
+    /* 熊哥去某处：先 A* 绕开家具算路径，再沿路径巡逻，不穿桌椅绿植 */
+    const setBearTarget = (x: number, z: number) => {
+      bear.target.set(x, 0, z);
+      bear.path = findPath(bear.root.position, { x, z },
+        OFFICE_OBSTACLES_F1, F1_BOUNDS, 0.3, { snapTarget: true });
+      const last = bear.path[bear.path.length - 1];
+      if (last) bear.target.set(last.x, 0, last.z);
+      bear.state = "walk";
+    };
 
     /* 点击 Muse：到董事长面前等指令（办公室上二楼 / 度假去沙滩椅前） */
     const summonMuse = () => {
@@ -3300,7 +3296,8 @@ export function Office3D({
       rig.actTimer = 150;
     };
 
-    /* 相机（办公室/沙滩共用）：单击聚焦、双击放大/还原、一指旋转、
+    /* 相机（办公室/沙滩共用）：点人物只对话（不聚焦不缩放），
+       点其他地方单击聚焦、双击放大/还原；一指旋转、
        两指平移+捏合+轻旋、松手惯性滑行；只改期望值，渲染循环阻尼跟随，无跳变 */
     const orbit = { theta: 0.42, phi: 1.14, radius: 16.5 };
     const desiredOrbit = { theta: orbit.theta, phi: orbit.phi };
@@ -3357,7 +3354,10 @@ export function Office3D({
     let pinchMid = { x: 0, y: 0 };
     let pinchAngle = 0;
     let lastMoveAt = 0;
-    let pendingTap: { timer: number; x: number; y: number; at: number } | null = null;
+    let pendingTap: {
+      timer: number; x: number; y: number; at: number;
+      preView: { target: THREE.Vector3; radius: number };
+    } | null = null;
     let lastToggleAt = 0;
     const el = renderer.domElement;
 
@@ -3385,18 +3385,48 @@ export function Office3D({
       raycaster.setFromCamera(ndc, camera);
       return raycaster;
     };
-    /** 点中位置的世界坐标：先人物/门等可点物，再地板平面（钳在场景内） */
-    const pickPoint = (pos: { x: number; y: number }): THREE.Vector3 | null => {
+    const characterRoots = (): THREE.Object3D[] => [
+      ...[...rigs.values()].map((r) => r.root),
+      chairman.root,
+      ...(activeScene.id === "office"
+        ? [...fishCrew.map((f) => f.root), bear.root]
+        : []),
+    ];
+    /** 点击分类：人物（成员/董事长/鱼鱼/熊哥）只对话；门开关；其他地方聚焦/放大 */
+    const classifyTap = (pos: { x: number; y: number }):
+      { kind: "character" | "door" | "other"; hit: THREE.Intersection | null } => {
       const raycaster = rayAt(pos);
       const pickRoots: THREE.Object3D[] = [
-        ...[...rigs.values()].map((r) => r.root),
-        chairman.root,
-        ...(activeScene.id === "office"
-          ? [...fishCrew.map((f) => f.root), bear.root, ...extras.doors.map((d) => d.pivot)]
-          : []),
+        ...characterRoots(),
+        ...(activeScene.id === "office" ? extras.doors.map((d) => d.pivot) : []),
       ];
       const hit = raycaster.intersectObjects(pickRoots, true)
-        .find((h) => (h.object as THREE.Mesh).isMesh);
+        .find((h) => (h.object as THREE.Mesh).isMesh) ?? null;
+      if (!hit) return { kind: "other", hit: null };
+      const ud = hit.object.userData;
+      if (ud.memberKey || ud.tapKind) return { kind: "character", hit };
+      if (ud.doorId) return { kind: "door", hit };
+      return { kind: "other", hit };
+    };
+    /** 非人物点击的聚焦坐标：先家具/墙体等场景实体，再地板平面（钳在场景内） */
+    const pickPoint = (pos: { x: number; y: number }): THREE.Vector3 | null => {
+      const raycaster = rayAt(pos);
+      const chars = new Set(characterRoots());
+      const isCharacterPart = (obj: THREE.Object3D) => {
+        let cur: THREE.Object3D | null = obj;
+        while (cur) { if (chars.has(cur)) return true; cur = cur.parent; }
+        return false;
+      };
+      const isVisibleChain = (obj: THREE.Object3D) => {
+        let cur: THREE.Object3D | null = obj;
+        while (cur) { if (!cur.visible) return false; cur = cur.parent; }
+        return true;
+      };
+      const hit = raycaster.intersectObjects(scene.children, true).find((h) =>
+        (h.object as THREE.Mesh).isMesh
+        && h.object.renderOrder < 25
+        && !isCharacterPart(h.object)
+        && isVisibleChain(h.object));
       if (hit) return hit.point.clone();
       const floorHit = new THREE.Vector3();
       if (raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), floorHit)
@@ -3405,8 +3435,11 @@ export function Office3D({
       }
       return null;
     };
-    /** 双击：放大到点中处，再双击还原到放大前视角 */
-    const toggleZoom = (pos: { x: number; y: number }) => {
+    /** 双击其他地方：放大到点中处，再双击还原到放大前视角（人物双击不走这里） */
+    const toggleZoom = (
+      pos: { x: number; y: number },
+      preView?: { target: THREE.Vector3; radius: number },
+    ) => {
       lastToggleAt = performance.now();
       stopInertia();
       if (zoomedIn && savedView) {
@@ -3420,10 +3453,10 @@ export function Office3D({
         zoomedIn = false;
         savedView = null;
       } else {
-        savedView = { target: desiredTarget.clone(), radius: desiredRadius };
+        savedView = preView ?? { target: desiredTarget.clone(), radius: desiredRadius };
         const point = pickPoint(pos);
         if (point) focusOn(point.add(new THREE.Vector3(0, 0.35, 0)));
-        desiredRadius = clamp(desiredRadius * 0.42, MIN_RADIUS, 8.5);
+        desiredRadius = clamp(savedView.radius * 0.42, MIN_RADIUS, 8.5);
         zoomedIn = true;
         userZoomed = true;
       }
@@ -3510,21 +3543,29 @@ export function Office3D({
       stopInertia();
       const tapPos = { ...downPos };
       const now = performance.now();
-      if (pendingTap && now - pendingTap.at < 400
-        && Math.hypot(tapPos.x - pendingTap.x, tapPos.y - pendingTap.y) < 56) {
-        window.clearTimeout(pendingTap.timer);
-        pendingTap = null;
-        toggleZoom(tapPos);
+      // 点人物：单击/双击都只打开对话，镜头不聚焦不缩放（Muse 另跑去听令）
+      if (classifyTap(tapPos).kind === "character") {
+        if (pendingTap) { window.clearTimeout(pendingTap.timer); pendingTap = null; }
+        handleTap(tapPos);
         return;
       }
-      // 单击先聚焦（镜头立刻平滑过去），对话/开关等双击判定后再触发，防双击误开
+      if (pendingTap && now - pendingTap.at < 400
+        && Math.hypot(tapPos.x - pendingTap.x, tapPos.y - pendingTap.y) < 56) {
+        const preView = pendingTap.preView;
+        window.clearTimeout(pendingTap.timer);
+        pendingTap = null;
+        toggleZoom(tapPos, preView);
+        return;
+      }
+      // 点其他地方：单击先聚焦，门开关/熊哥跑过去等双击判定后再触发，防双击误触
+      const preView = { target: desiredTarget.clone(), radius: desiredRadius };
       const point = pickPoint(tapPos);
       if (point) focusOn(point.add(new THREE.Vector3(0, 0.35, 0)), true);
       const timer = window.setTimeout(() => {
         pendingTap = null;
         handleTap(tapPos);
       }, 380);
-      pendingTap = { timer, x: tapPos.x, y: tapPos.y, at: now };
+      pendingTap = { timer, x: tapPos.x, y: tapPos.y, at: now, preView };
     };
     const handleTap = (tapPos: { x: number; y: number }) => {
       const raycaster = rayAt(tapPos);
@@ -3548,12 +3589,6 @@ export function Office3D({
       if (memberKey && memberKey !== "chairman") {
         const rig = rigs.get(memberKey);
         if (!rig) return;
-        if (memberKey === "muse") {
-          const spot = activeScene.museSpot;
-          focusOn(new THREE.Vector3(spot.x, (spot.y ?? 0) + 0.95, spot.z), true);
-        } else {
-          focusOn(rig.root.position.clone().add(new THREE.Vector3(0, 0.95, 0)), true);
-        }
         selectRef.current(memberKey);
         playTone("member");
         spawnBurst(
@@ -3596,7 +3631,6 @@ export function Office3D({
         return;
       }
       if (memberKey === "chairman") {
-        focusOn(chairman.root.position.clone().add(new THREE.Vector3(0, 1.1, 0)), true);
         playTone("chairman");
         chairman.reactUntil = elapsed + 2.8;
         spawnBurst(
@@ -3628,7 +3662,6 @@ export function Office3D({
       if (tapKind === "fish" && tapKey) {
         const fish = fishCrew.find((f) => f.spec.key === tapKey);
         if (!fish) return;
-        focusOn(fish.root.position.clone().add(new THREE.Vector3(0, 0.5, 0)), true);
         playTone("fish");
         fish.reactUntil = elapsed + 0.9;
         const line = pickLine(fish.spec.lines);
@@ -3642,7 +3675,6 @@ export function Office3D({
         return;
       }
       if (tapKind === "bear") {
-        focusOn(bear.root.position.clone().add(new THREE.Vector3(0, 0.95, 0)), true);
         playTone("bear");
         bear.reactUntil = elapsed + 1.6;
         bear.state = "pause";
@@ -3685,11 +3717,10 @@ export function Office3D({
         spawnBurst(floorHit.clone().add(new THREE.Vector3(0, 0.18, 0)), ["#a8bc99", "#f0cf82"], 7);
         if (activeScene.id === "office"
           && Math.abs(floorHit.x) < 6.5 && floorHit.z > -2.3 && floorHit.z < 4.65) {
-          bear.target.set(
-            clamp(floorHit.x, floorHit.z > 3.6 ? -3.1 : -5.2, 5.9), 0,
+          setBearTarget(
+            clamp(floorHit.x, floorHit.z > 3.6 ? -3.1 : -5.2, 5.9),
             clamp(floorHit.z, -1.5, 4.05),
           );
-          bear.state = "walk";
           setPetBubble(bear, "🐻 熊哥来了", 2.72, elapsed + 2.2);
         }
       }
@@ -3708,6 +3739,8 @@ export function Office3D({
     el.addEventListener("wheel", onWheel, { passive: false });
     const onDblClick = (e: MouseEvent) => {
       if (performance.now() - lastToggleAt < 700) return;
+      // 双击人物只对话（pointerup 已处理），绝不放大缩小
+      if (classifyTap({ x: e.clientX, y: e.clientY }).kind === "character") return;
       if (pendingTap) { window.clearTimeout(pendingTap.timer); pendingTap = null; }
       toggleZoom({ x: e.clientX, y: e.clientY });
     };
@@ -3764,6 +3797,29 @@ export function Office3D({
             if (mesh.isMesh) { mesh.castShadow = true; mesh.receiveShadow = true; }
           });
           beachGroup.add(model);
+          /* 提取沙滩实体障碍（瞭望塔/小屋/冲浪板/旗杆座等），走路绕行不穿模型；
+             地面/海水等大面积薄片按尺寸过滤掉 */
+          beachGroup.updateMatrixWorld(true);
+          const extracted: Obstacle[] = [];
+          const seen = new Set<string>();
+          beachGroup.traverse((obj) => {
+            const mesh = obj as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            const boundsBox = new THREE.Box3().setFromObject(mesh);
+            const size = boundsBox.getSize(new THREE.Vector3());
+            if (size.x < 0.25 || size.z < 0.25 || size.x > 3.2 || size.z > 3.2) return;
+            if (size.y < 0.28 || boundsBox.min.y > 0.55 || boundsBox.max.y < 0.35) return;
+            const key = [boundsBox.min.x, boundsBox.max.x, boundsBox.min.z, boundsBox.max.z]
+              .map((v) => Math.round(v * 10)).join(",");
+            if (seen.has(key)) return;
+            seen.add(key);
+            extracted.push({
+              kind: "box",
+              minX: boundsBox.min.x, maxX: boundsBox.max.x,
+              minZ: boundsBox.min.z, maxZ: boundsBox.max.z,
+            });
+          });
+          beachObstacles = extracted;
           beachState = "ready";
           if (activeScene.id === def.id) {
             beachGroup.visible = true;
@@ -3965,7 +4021,7 @@ export function Office3D({
               if (!rig.targetSpot && rig.wanderLeft > 0) {
                 rig.wanderLeft -= 1;
                 const [wx, wz] = activeScene.wanderPoints[Math.floor(Math.random() * activeScene.wanderPoints.length)]!;
-                rig.path = buildPath(rig.root.position.clone(), { x: wx, z: wz }, activeScene.id !== "office");
+                rig.path = buildPath(rig.root.position.clone(), { x: wx, z: wz }, activeScene.id !== "office", true);
                 rig.phaseState = "walking";
                 rig.label = "散步中";
                 setBubble(rig, "🚶 散步");
@@ -4038,6 +4094,22 @@ export function Office3D({
           }
         }
       }
+      /* 家具硬碰撞兜底：避人推偏也绝不穿桌椅/白板/绿植/栏杆 */
+      for (const rig of rigList) {
+        if (rig.phaseState !== "walking" || t < rig.greetUntil) continue;
+        const next = rig.path[0];
+        if (next && Math.abs(next.y - rig.root.position.y) > 0.3) continue; // 上下楼梯段
+        const finalTarget = rig.targetSpot ?? rig.path[rig.path.length - 1] ?? null;
+        if (activeScene.id !== "office") {
+          if (beachObstacles.length > 0) {
+            resolveCollision(rig.root.position, beachObstacles, 0.16, finalTarget);
+          }
+        } else if (rig.root.position.y > 1.8) {
+          resolveCollision(rig.root.position, OFFICE_OBSTACLES_F2, 0.16, finalTarget);
+        } else if (rig.root.position.y < 0.4) {
+          resolveCollision(rig.root.position, OFFICE_OBSTACLES_F1, 0.16, finalTarget);
+        }
+      }
       updateEncounters(t);
 
       /* 快捷按钮召唤 Muse 上楼 */
@@ -4046,8 +4118,6 @@ export function Office3D({
         if (summon && summon.nonce !== lastSummonNonce) {
           lastSummonNonce = summon.nonce;
           summonMuse();
-          const spot = activeScene.museSpot;
-          focusOn(new THREE.Vector3(spot.x, (spot.y ?? 0) + 0.95, spot.z), true);
         }
       }
 
@@ -4175,12 +4245,17 @@ export function Office3D({
       {
         const reacting = t < bear.reactUntil;
         if (bear.state === "walk" && !reacting) {
-          const dx = bear.target.x - bear.root.position.x;
-          const dz = bear.target.z - bear.root.position.z;
+          // 沿 A* 路径点逐个走，绕开家具；人群避让只做微调
+          const waypoint = bear.path[0] ?? bear.target;
+          const dx = waypoint.x - bear.root.position.x;
+          const dz = waypoint.z - bear.root.position.z;
           const dist = Math.hypot(dx, dz);
           if (dist < 0.14) {
-            bear.state = "pause";
-            bear.timer = 3 + Math.random() * 5;
+            bear.path.shift();
+            if (bear.path.length === 0) {
+              bear.state = "pause";
+              bear.timer = 3 + Math.random() * 5;
+            }
           } else {
             // 巡逻避人：前方有人减速绕开，不撞人不穿人
             let vx = dx / dist;
@@ -4203,6 +4278,7 @@ export function Office3D({
             const speed = 0.72 * speedScale * (reduced ? 0.7 : 1);
             bear.root.position.x += (vx / vlen) * Math.min(dist, speed * dt);
             bear.root.position.z += (vz / vlen) * Math.min(dist, speed * dt);
+            resolveCollision(bear.root.position, OFFICE_OBSTACLES_F1, 0.28, bear.target);
             bear.root.rotation.y = dampAngle(bear.root.rotation.y, Math.atan2(vx, vz), 5, dt);
             bear.phase += dt * 6.4 * speedScale;
           }
@@ -4221,8 +4297,7 @@ export function Office3D({
           bear.timer -= dt;
           if (bear.timer <= 0 && t >= bear.saluteUntil) {
             const [wx, wz] = BEAR_WAYPOINTS[Math.floor(Math.random() * BEAR_WAYPOINTS.length)]!;
-            bear.target.set(wx, 0, wz);
-            bear.state = "walk";
+            setBearTarget(wx, wz);
           }
         }
         const walking = bear.state === "walk" && !reacting;
@@ -4298,16 +4373,6 @@ export function Office3D({
       room.clockHour.rotation.z = -(hr / 12) * Math.PI * 2;
       const treadmillBusy = rigList.some((r) => r.phaseState === "acting" && r.targetPose === "treadmill");
       if (treadmillBusy) room.beltTexture.offset.y -= dt * 2.4;
-      for (const paper of room.papers) {
-        const seed = paper.userData.seed as number;
-        const a = t * 0.14 * amp + seed;
-        paper.position.set(
-          Math.sin(a * 1.7) * 3.4,
-          2.3 + Math.sin(t * 0.7 * amp + seed * 2) * 0.4,
-          Math.cos(a * 1.3) * 1.9 + 0.2,
-        );
-        paper.rotation.set(t * 0.5 * amp + seed, t * 0.7 * amp + seed * 2, Math.sin(t + seed) * 0.6);
-      }
       screenTimer -= dt;
       if (screenTimer <= 0) {
         screenTimer = lowPower ? 1.2 : 0.45;
@@ -4411,7 +4476,7 @@ export function Office3D({
         ref={mountRef}
         className="h-full w-full"
         role="img"
-        aria-label="两层 3D 办公室：二楼董事长办公室与会议室，一楼办公区、杂物间、厕所、茶水间；点 Muse 上楼等指令，点成员、董事长、鱼鱼小队、墨镜大熊对话下指令，点门开关，点地板熊哥跑过去"
+        aria-label="两层 3D 办公室：二楼董事长办公室与会议室，一楼办公区、杂物间、厕所、茶水间；点人物只对话下指令（点 Muse 上楼听令），点其他地方聚焦、双击放大或还原，点门开关，点地板熊哥绕过家具跑过去"
       />
       {sceneLoad && (
         <p
