@@ -49,6 +49,14 @@ function activityColor(activity: string | undefined, status: MemberStatus): stri
   if (/工作|执行|思考|工位/.test(a) || status === "working" || status === "thinking") return "#007aff";
   return "#30d158";
 }
+/* 董事长状态点：喝茶金 / 雪茄橙 / 巡视紫 / 伸展绿 */
+function chairmanActivityColor(activity: string | undefined): string {
+  const a = activity ?? "";
+  if (/雪茄/.test(a)) return "#f08c1e";
+  if (/视察|巡视|踱步|散步|回二楼|起身/.test(a)) return "#7c5cff";
+  if (/伸展|活动/.test(a)) return "#30d158";
+  return "#c9a355";
+}
 const DISPATCH_STATE_META: Record<Dispatch["state"], { label: string; color: string }> = {
   queued: { label: "已下发 · 排队接单", color: "#c93400" },
   running: { label: "执行中", color: "#248a3d" },
@@ -230,7 +238,7 @@ function DialogueSheet({
   const member = members.find((m) => m.key === dialogue.key);
   const fish = FISH_CREW.find((f) => f.key === dialogue.key);
   const title = dialogue.kind === "member" ? (member?.title ?? "")
-    : dialogue.kind === "chairman" ? "二楼董事长办公室 · 发号施令"
+    : dialogue.kind === "chairman" ? "宇宙无敌帅神集团 · 董事长"
     : dialogue.kind === "fish" ? (fish?.title ?? "鱼鱼小队")
     : BEAR_INFO.title;
   const quick = dialogue.kind === "member" ? (MEMBER_QUICK[dialogue.key] ?? [])
@@ -245,7 +253,7 @@ function DialogueSheet({
   const latestDispatch = myDispatches[0];
   const statusText = dialogue.kind === "member" && member
     ? `${activity ?? STATUS_META[member.status].label} · 已完成 ${member.completed} 件`
-    : dialogue.kind === "chairman" ? "二楼办公室喝茶 · 全员听令"
+    : dialogue.kind === "chairman" ? `${activity ?? "二楼办公室喝茶中"} · 全员听令`
     : dialogue.kind === "fish" ? "一楼左前角迎宾中"
     : "办公室巡逻中";
 
@@ -260,8 +268,8 @@ function DialogueSheet({
       const busy = members.filter((m) => m.status === "working" || m.status === "thinking");
       const done = members.reduce((sum, m) => sum + m.completed, 0);
       reply(question.includes("休息")
-        ? "我喝着茶呢，不累。倒是你，董事长也歇会儿。"
-        : `全员 ${members.length} 人，${busy.length} 人执行中，累计完成 ${done} 件。${busy.length ? `正在干活：${busy.map((m) => m.name).join("、")}。` : "现在没人接单，点谁谁上楼听令。"}`);
+        ? "我状态拉满，不累。喝茶雪茄巡视轮着来，倒是你也歇会儿。"
+        : `全员 ${members.length} 人，${busy.length} 人执行中，累计完成 ${done} 件。${busy.length ? `正在干活：${busy.map((m) => m.name).join("、")}。` : "现在没人接单，点谁谁到我面前听令。"}`);
       return;
     }
     if (dialogue.kind === "fish" || dialogue.kind === "bear") {
@@ -804,8 +812,8 @@ export function App() {
               <StatusTicker
                 items={[
                   {
-                    color: "#8e8e93", name: "董事长 MuTu",
-                    text: sceneId === "beach" ? "沙滩椅喝茶看海 · 点 Muse 到面前听令" : "二楼办公室喝茶 · 点任意成员上楼听令",
+                    color: chairmanActivityColor(activities.chairman), name: "董事长 MuTu",
+                    text: `${activities.chairman ?? (sceneId === "beach" ? "沙滩喝茶看海中" : "二楼办公室喝茶中")} · 点任意成员到面前听令`,
                   },
                   ...data.members.map((m) => ({
                     color: activityColor(activities[m.key], m.status), name: m.name,
@@ -829,7 +837,9 @@ export function App() {
                     setSummonEvent({ key: m.key, nonce: nextNonce() });
                     setDialogue({
                       kind: "member", key: m.key, name: m.name,
-                      line: sceneId === "beach" ? "收到，我这就到董事长面前听令。" : "收到，我这就上楼到董事长面前听令。",
+                      line: sceneId === "office" && !/视察|鱼鱼|健身|前台|茶水间门口|杂物间|工位区|圆桌|阅读区/.test(activities.chairman ?? "")
+                        ? "收到，我这就上楼到董事长面前听令。"
+                        : "收到，我这就到董事长面前听令。",
                       nonce: nextNonce(),
                     });
                   }}
@@ -859,9 +869,7 @@ export function App() {
                 aria-label="董事长 MuTu 对话"
                 onClick={() => setDialogue({
                   kind: "chairman", key: "chairman", name: "董事长 MuTu",
-                  line: sceneId === "beach"
-                    ? "嗯，我在沙滩椅上喝茶看海。说吧，派给谁、干什么？"
-                    : "嗯，我在二楼办公室喝茶。说吧，派给谁、干什么？",
+                  line: `嗯，我正${activities.chairman ?? (sceneId === "beach" ? "沙滩喝茶看海" : "二楼办公室喝茶")}。说吧，派给谁、干什么？`,
                   nonce: nextNonce(),
                 })}
                 className="flex h-12 w-full min-w-0 items-center gap-2 rounded-2xl border border-transparent bg-[var(--surface)] px-2.5 text-left text-[var(--dim)] transition"
@@ -876,10 +884,14 @@ export function App() {
                 <span className="min-w-0 flex-1 leading-tight">
                   <span className="block whitespace-nowrap text-xs font-medium">董事长 MuTu</span>
                   <span className="block truncate text-[11px] text-[var(--dim)]">
-                    {sceneId === "beach" ? "沙滩椅喝茶看海" : "二楼办公室喝茶"}
+                    {activities.chairman ?? (sceneId === "beach" ? "沙滩喝茶看海中" : "二楼办公室喝茶中")}
                   </span>
                 </span>
-                <span className="h-2 w-2 shrink-0 rounded-full bg-[#c9a355]" aria-hidden />
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ background: chairmanActivityColor(activities.chairman) }}
+                  aria-hidden
+                />
               </button>
             </section>
             <p className="mt-2 flex flex-nowrap items-center gap-x-2.5 overflow-hidden whitespace-nowrap px-1 text-[10px] text-[var(--dim)]" aria-label="状态点图例">

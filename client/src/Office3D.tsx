@@ -635,12 +635,20 @@ async function loadModelInto(rig: Rig, url: string, scale = MODEL_SCALE): Promis
   setClip(rig, clip, { loop, timeScale, fade: 0 });
 }
 
-/* ---------------- 董事长 MuTu：二楼办公室老板椅喝茶 ---------------- */
+/* ---------------- 董事长 MuTu：自主进化，不死坐喝茶 ----------------
+ * root 是董事长本人（会起身、踱步、下楼视察、回座），home 是留在二楼的
+ * 老板椅/茶桌/地毯（沙滩场景随办公室环境一起隐藏）。喝茶只是状态之一：
+ * 还会抽雪茄、伸展、二楼看文化墙/俯瞰大厅、下楼巡视一圈再自己回座。 */
 interface ChairmanRig {
   root: THREE.Group;
+  home: THREE.Group;
   rig: Rig;
   shades: THREE.Group;
-  shin: { group: THREE.Group; head: THREE.Group; armL: THREE.Group; armR: THREE.Group };
+  shin: {
+    group: THREE.Group; head: THREE.Group; armL: THREE.Group; armR: THREE.Group;
+    legL: THREE.Group; legR: THREE.Group; kneeL: THREE.Group; kneeR: THREE.Group;
+    cup: THREE.Group; cigar: THREE.Group; cigarSmoke: THREE.Mesh[]; ember: THREE.Mesh;
+  };
   steam: THREE.Mesh[];
   bubble: THREE.Sprite | null;
   reactUntil: number;
@@ -656,6 +664,10 @@ function buildChairman(scene: THREE.Scene): ChairmanRig {
   root.position.set(CHAIRMAN_POS.x, CHAIRMAN_POS.y, CHAIRMAN_POS.z);
   const homeHeading = 0.14;
   root.rotation.y = homeHeading;
+  // 家具锚点：老板椅/茶桌/地毯留在二楼，董事长本人走开时不带走家具
+  const home = new THREE.Group();
+  home.position.set(CHAIRMAN_POS.x, CHAIRMAN_POS.y, CHAIRMAN_POS.z);
+  home.rotation.y = homeHeading;
 
   // 深绿金边地毯
   const rugDisc = new THREE.Mesh(new THREE.CircleGeometry(1.02, 44),
@@ -667,7 +679,7 @@ function buildChairman(scene: THREE.Scene): ChairmanRig {
     new THREE.MeshBasicMaterial({ color: "#a08c5f" }));
   rugRing.rotation.x = Math.PI / 2;
   rugRing.position.y = 0.04;
-  root.add(rugDisc, rugRing);
+  home.add(rugDisc, rugRing);
 
   // 老板椅：高背皮椅 + 黄铜五星脚（座高贴合模型坐姿）
   const leather = std("#2e2119", 0.55);
@@ -713,7 +725,7 @@ function buildChairman(scene: THREE.Scene): ChairmanRig {
     caster.position.set(Math.cos(a) * 0.5, 0.048, Math.sin(a) * 0.5);
     chair.add(spoke, caster);
   }
-  root.add(chair);
+  home.add(chair);
 
   // 董事长本人（骨骼模型，坐老板椅喝茶；派指令时 Talk 手势指人）
   const rig = buildRig({ key: "chairman", name: "董事长 MuTu", color: "#a08c5f", status: "idle" });
@@ -841,31 +853,74 @@ function buildChairman(scene: THREE.Scene): ChairmanRig {
     };
     const armL = makeArm(-1);
     const armR = makeArm(1);
-    // 左手茶杯
-    const cup = cyl(0.055, 0.04, 0.07, std("#ffffff", 0.35), 16);
-    cup.position.set(-0.2, -0.36, 0.15);
+    // 左手茶杯（喝茶时出现；抽雪茄/走路时放下）
+    const cup = new THREE.Group();
+    const cupBody = cyl(0.055, 0.04, 0.07, std("#ffffff", 0.35), 16);
+    cupBody.position.set(-0.2, -0.36, 0.15);
     const tea = cyl(0.048, 0.048, 0.012, std("#7a4a21", 0.4), 16);
     tea.position.set(-0.2, -0.325, 0.15);
-    armL.add(cup, tea);
-    // 腿：大腿前伸、小腿垂下、白袜深蓝鞋（坐姿）
-    for (const side of [-1, 1]) {
-      const thigh = cyl(0.085, 0.075, 0.34, skin, 14);
-      thigh.position.set(0.15 * side, 0.47, 0.32);
-      thigh.rotation.x = Math.PI / 2 - 0.12;
-      const shinLeg = cyl(0.062, 0.055, 0.34, skin, 14);
-      shinLeg.position.set(0.16 * side, 0.27, 0.47);
-      const sock = cyl(0.06, 0.058, 0.09, std("#ffffff", 0.8), 14);
-      sock.position.set(0.16 * side, 0.13, 0.47);
-      const shoe = rbox(0.13, 0.08, 0.24, 0.035, std("#33415c", 0.55));
-      shoe.position.set(0.16 * side, 0.05, 0.53);
-      group.add(thigh, shinLeg, sock, shoe);
+    cup.add(cupBody, tea);
+    armL.add(cup);
+    /* 右手雪茄：棕身金环、灰烬、橙红火头（抽时才出现，带烟雾） */
+    const cigar = new THREE.Group();
+    cigar.position.set(0.19, -0.4, 0.16);
+    cigar.rotation.set(1.15, 0, -0.35);
+    const cigarBody = cyl(0.033, 0.036, 0.24, std("#6f4525", 0.72), 14);
+    const cigarBand = cyl(0.037, 0.037, 0.045, std("#c9a355", 0.3, 0.75), 14);
+    cigarBand.position.y = -0.055;
+    const ash = cyl(0.03, 0.033, 0.05, std("#b8b4ac", 0.95), 12);
+    ash.position.y = 0.14;
+    const ember = ball(0.03, new THREE.MeshStandardMaterial({
+      color: "#ff6a1a", emissive: new THREE.Color("#ff4d00"), emissiveIntensity: 1.6, roughness: 0.6,
+    }), 12, 10);
+    ember.position.y = 0.175;
+    cigar.add(cigarBody, cigarBand, ash, ember);
+    cigar.visible = false;
+    armR.add(cigar);
+    // 雪茄烟雾：挂在董事长根节点，运行时贴火头位置缓缓升起
+    const cigarSmoke: THREE.Mesh[] = [];
+    for (let i = 0; i < 6; i++) {
+      const puff = ball(0.04, new THREE.MeshBasicMaterial({
+        color: "#e8edf2", transparent: true, opacity: 0, depthWrite: false,
+      }), 12, 10);
+      puff.userData.seed = i / 6;
+      puff.visible = false;
+      cigarSmoke.push(puff);
     }
+    /* 腿：髋/膝双枢轴——坐姿大腿前伸小腿垂下，站起伸直，走路交替摆动 */
+    const makeLeg = (side: number) => {
+      const leg = new THREE.Group();
+      leg.position.set(0.15 * side, 0.5, 0.1);
+      const thigh = cyl(0.085, 0.075, 0.34, skin, 14);
+      thigh.position.y = -0.17;
+      leg.add(thigh);
+      const knee = new THREE.Group();
+      knee.position.y = -0.34;
+      const shinLeg = cyl(0.062, 0.055, 0.32, skin, 14);
+      shinLeg.position.y = -0.16;
+      const sock = cyl(0.06, 0.058, 0.09, std("#ffffff", 0.8), 14);
+      sock.position.y = -0.3;
+      const shoe = rbox(0.13, 0.08, 0.24, 0.035, std("#33415c", 0.55));
+      shoe.position.set(0, -0.36, 0.06);
+      knee.add(shinLeg, sock, shoe);
+      leg.add(knee);
+      leg.rotation.x = -1.42; // 坐姿
+      knee.rotation.x = 1.32;
+      group.add(leg);
+      return { leg, knee };
+    };
+    const leftLeg = makeLeg(-1);
+    const rightLeg = makeLeg(1);
     group.traverse((obj) => {
       obj.userData.memberKey = "chairman";
       const mesh = obj as THREE.Mesh;
       if (mesh.isMesh) { mesh.castShadow = true; mesh.frustumCulled = false; }
     });
-    return { group, head, armL, armR };
+    return {
+      group, head, armL, armR,
+      legL: leftLeg.leg, legR: rightLeg.leg, kneeL: leftLeg.knee, kneeR: rightLeg.knee,
+      cup, cigar, cigarSmoke, ember,
+    };
   })();
   rig.root.add(shin.group);
   // 墨镜挂小新头部：眼位贴合，转头/点头全程戴正
@@ -900,7 +955,7 @@ function buildChairman(scene: THREE.Scene): ChairmanRig {
     miniCup.position.set(cx, 0.51, cz);
     teaTable.add(miniCup);
   }
-  root.add(teaTable);
+  home.add(teaTable);
   const steam: THREE.Mesh[] = [];
   for (let i = 0; i < 3; i++) {
     const puff = ball(0.033, new THREE.MeshBasicMaterial({
@@ -909,13 +964,15 @@ function buildChairman(scene: THREE.Scene): ChairmanRig {
     puff.position.set(-1.02 + i * 0.05, 0.68, 0.54);
     puff.userData.seed = i * 0.37;
     steam.push(puff);
-    root.add(puff);
+    home.add(puff);
   }
 
+  for (const puff of shin.cigarSmoke) root.add(puff);
+  scene.add(home);
   scene.add(root);
   return {
-    root, rig, shades, shin, steam, bubble: null, reactUntil: 0, pointUntil: 0, pointKey: "",
-    homeHeading, nextAdjustAt: 5, adjustUntil: 0,
+    root, home, rig, shades, shin, steam, bubble: null, reactUntil: 0, pointUntil: 0, pointKey: "",
+    homeHeading, nextAdjustAt: 28, adjustUntil: 0,
   };
 }
 
@@ -3305,7 +3362,7 @@ export function Office3D({
     let lastBubbleNonce = 0;
     let lastZoomNonce = 0;
     let elapsed = 0;
-    let nextPraiseAt = 22;
+    let nextPraiseAt = 34;
 
     /* 活动点占用表 */
     const claimed = new Map<string, string>();
@@ -3317,8 +3374,9 @@ export function Office3D({
       activeScene.leisureSpots.filter((s) => !claimed.has(s.id) || claimed.get(s.id) === rig.key);
 
     let lastActivitiesJson = "";
+    let chairmanLabel = "二楼办公室喝茶中";
     const publishActivities = () => {
-      const record: Record<string, string> = {};
+      const record: Record<string, string> = { chairman: chairmanLabel };
       for (const rig of rigs.values()) record[rig.key] = rig.label;
       const json = JSON.stringify(record);
       if (json !== lastActivitiesJson) {
@@ -3357,6 +3415,58 @@ export function Office3D({
       rig.pendingBubble = rig.targetSpot?.bubble ?? "";
       setBubble(rig, text, true);
       rig.reactUntil = Math.max(rig.reactUntil, elapsed + Math.min(seconds, 2.6));
+    };
+    /* 董事长自主进化状态机：喝茶/雪茄/伸展/二楼踱步/下楼视察/回座，
+       决策带精力值与历史权重、时长台词路线每次随机，不机械定时重复。 */
+    interface ChairmanStop {
+      x: number; z: number; y: number; heading: number; label: string;
+      lines: string[]; dwell: [number, number]; faceKey?: string;
+      activity?: "tea" | "cigar";
+    }
+    type ChairmanMode = "seated" | "standUp" | "stretch" | "walk" | "pause" | "sitDown";
+    let chairmanMode: ChairmanMode = "seated";
+    let chairmanActivity: "tea" | "cigar" = "tea";
+    let chairmanStand = 0;
+    let chairmanStandTarget = 0;
+    let chairmanNextDecision = 12 + Math.random() * 7; // 开场不久就动起来，不死坐
+    let chairmanModeUntil = 0;
+    let chairmanPath: THREE.Vector3[] = [];
+    let chairmanStops: ChairmanStop[] = [];
+    let chairmanStop: ChairmanStop | null = null;
+    let chairmanWalkPurpose: "stroll" | "inspect" | "return" | "beach" = "stroll";
+    let chairmanEnergy = 0.55 + Math.random() * 0.35;
+    let chairmanLastKind = "tea";
+    let chairmanDecisions = 0;
+    let chairmanLastInspectAt = -35;
+    let chairmanLastCigarAt = -15;
+    let chairmanBubbleUntil = 0;
+    let chairmanPauseUntil = 0;
+    let chairmanWalkPhase = 0;
+    let chairmanStuckTimer = 0;
+    let chairmanStuckCount = 0;
+    let chairmanStuckAnchor = { x: CHAIRMAN_POS.x, z: CHAIRMAN_POS.z };
+    let pendingChairmanLine: { text: string; at: number } | null = null;
+    const chairmanGreetCooldown = new Map<string, number>();
+    let lastChairmanGreetAt = -9;
+    const setChairmanLabel = (label: string) => {
+      if (chairmanLabel === label) return;
+      chairmanLabel = label;
+      publishActivities();
+    };
+    const clearChairmanBubble = () => {
+      if (!chairman.bubble) return;
+      chairman.root.remove(chairman.bubble);
+      (chairman.bubble.material as THREE.SpriteMaterial).map?.dispose();
+      (chairman.bubble.material as THREE.SpriteMaterial).dispose();
+      chairman.bubble = null;
+      chairmanBubbleUntil = 0;
+    };
+    const sayChairman = (text: string, seconds = 4.2) => {
+      clearChairmanBubble();
+      chairman.bubble = speechBubbleSprite(text, "#c9a355");
+      chairman.bubble.position.y = 2.34 + chairmanStand * 0.22;
+      chairman.root.add(chairman.bubble);
+      chairmanBubbleUntil = elapsed + seconds;
     };
     const applyPoseClip = (rig: Rig, status: MemberStatus) => {
       const { clip, loop, timeScale } = poseClip(rig.targetPose, status);
@@ -3493,7 +3603,7 @@ export function Office3D({
           spot.id.startsWith("social-") || spot.id.startsWith("guide-"));
         rig.phaseState = "walking";
         rig.label = category === "desk" ? "去工位路上"
-          : category === "summon" ? "上楼见董事长路上"
+          : category === "summon" ? ((spot.y ?? 0) > 1 ? "上楼见董事长路上" : "去董事长面前路上")
           : category === "guide" ? "去董事长指的地方"
           : `${spot.walkLabel}路上`;
         setBubble(rig, category === "desk" ? "💼 收到任务"
@@ -3558,6 +3668,13 @@ export function Office3D({
       rig.greetUntil = 0;
       rig.bubbleLift = 0.36;
       const status = stateRef.current.members.find((m) => m.key === rig.key)?.status ?? "idle";
+      // 招呼结束恢复真实活动文案，不留「打招呼中」假状态
+      rig.label = rig.phaseState === "walking"
+        ? rig.category === "desk" ? "去工位路上"
+          : rig.category === "summon" ? "去董事长面前路上"
+          : rig.category === "guide" ? "去董事长指的地方"
+          : rig.targetSpot ? `${rig.targetSpot.walkLabel}路上` : "散步中"
+        : rig.targetSpot?.label ?? rig.label;
       if (rig.phaseState === "walking") {
         setClip(rig, "Walk", { loop: true, timeScale: rig.category === "leisure" ? 0.95 : 1.35 });
         setBubble(rig, rig.category === "desk" ? "💼 收到任务"
@@ -3569,6 +3686,7 @@ export function Office3D({
           setBubble(rig, rig.targetSpot.bubble);
         }
       }
+      publishActivities();
     };
     const startGreet = (
       parts: Rig[], lines: { rig: Rig; text: string; delay: number }[],
@@ -3661,6 +3779,73 @@ export function Office3D({
         ],
       },
     ];
+    /* 见到董事长主动打招呼：每人台词带性格，董事长回一句；
+       忙真实派单的简短招呼不打断，闲逛的停下转身挥手/行礼。 */
+    const CHAIRMAN_GREET_LINES: Record<string, string[]> = {
+      muse: [
+        "🫡 董事长好！全员状态我盯着呢，请检阅！",
+        "🫡 董事长亲临！我汇报：一切按计划推进。",
+        "✨ 董事长今天墨镜更帅了！有指令我立刻安排。",
+        "🫡 董事长好，需要我陪您巡视一圈吗？",
+      ],
+      xiaohong: [
+        "⚡ 董事长好！我手快，您指哪我打哪！",
+        "🫡 董事长！Mac 四大金刚我刚巡检完，全绿！",
+        "👋 董事长好！要查状态吗？十秒给您结果！",
+        "😎 董事长这气场，我开机速度都变快了！",
+      ],
+      xiaohei: [
+        "🫡 董事长好。复杂问题交给我，稳稳拿下。",
+        "👋 董事长亲临，我把根因都挖透了，请检阅。",
+        "🫡 董事长好，不急不躁，一次搞定不返工。",
+        "✨ 董事长好，我这边深度排查中，进展顺利。",
+      ],
+      codex: [
+        "💻 董事长好！代码我写，测试我跑，您放心。",
+        "🫡 董事长！仓库刚整理完，请检阅成果。",
+        "👋 董事长好，要改哪儿？指个目录我立刻动手。",
+        "😎 董事长帅气逼人，我写代码都有灵感了！",
+      ],
+      minis: [
+        "📱 董事长好！手机端主控在线，随时听令！",
+        "🫡 董事长！心跳正常，我在 iPhone 上盯着呢。",
+        "👋 董事长好，出门在外有事随时喊我！",
+        "✨ 董事长亲临，我信号都满格了！",
+      ],
+    };
+    const CHAIRMAN_BUSY_LINES: Record<string, string[]> = {
+      muse: ["🫡 董事长好！我正调度派单，马上汇报。"],
+      xiaohong: ["⚡ 董事长好！手头活马上完！"],
+      xiaohei: ["🫡 董事长好，深挖中，不敢停。"],
+      codex: ["💻 董事长好，代码编译中，马上好！"],
+      minis: ["📱 董事长好，主控处理中！"],
+    };
+    const CHAIRMAN_REPLIES = [
+      "👍 嗯，干得不错，继续保持。",
+      "😎 好，精神面貌不错。",
+      "👌 辛苦了，有事直接说。",
+      "✨ 不错，这状态我喜欢。",
+      "🫡 嗯，我就是下来看看你们。",
+      "👍 好好干，年底有惊喜。",
+    ];
+    const FISH_CHAIRMAN_LINES: Record<string, string[]> = {
+      "fish-beige": ["……董事长好。（慢半拍但真心）", "🫡 董事长，我守门呢。"],
+      "fish-yellow": ["🎉 董事长来啦！Happy EveryDay！", "✨ 董事长好帅！气氛组尖叫！"],
+      "fish-orange": ["🫡 队长阿橙报到！鱼鱼小队全员敬礼！", "👋 董事长，迎宾角一切正常！"],
+      "fish-blue": ["👀 董事长好，谁摸鱼我都看见了。", "🫡 董事长，观察员汇报：全员认真。"],
+      "fish-brown": ["🍵 董事长喝茶吗？我这杯刚泡好！", "👋 董事长，茶水间随时为您服务！"],
+    };
+    const BEAR_CHAIRMAN_LINES = [
+      "🐻 董事长好！熊哥敬礼，办公室绝对安全！",
+      "🫡 董事长亲临，我护驾！谁敢捣乱？",
+      "😎 董事长墨镜比我帅，我认输。",
+    ];
+    const pickLine = (lines: string[]) => lines[Math.floor(Math.random() * lines.length)]!;
+    const queueChairmanReply = (now: number, lines: string[] = CHAIRMAN_REPLIES) => {
+      if (pendingChairmanLine || now < chairmanBubbleUntil) return;
+      if (Math.random() < 0.22) return; // 不是每次都回，更自然
+      pendingChairmanLine = { text: pickLine(lines), at: now + 1.25 };
+    };
     const updateEncounters = (now: number) => {
       const rigList = [...rigs.values()];
       // 进行中的招呼：到点说话 / 结束恢复 / 状态被派活打断则立刻散场
@@ -3679,6 +3864,83 @@ export function Office3D({
             if (rig.greetUntil <= greet.until) restoreAfterGreet(rig);
           }
           activeGreets.splice(i, 1);
+        }
+      }
+      // 董事长回话（排队延迟一拍，像真人接话）
+      if (pendingChairmanLine && now >= pendingChairmanLine.at) {
+        if (now >= chairmanBubbleUntil && now >= chairman.pointUntil) {
+          sayChairman(pendingChairmanLine.text, 3.6);
+        }
+        pendingChairmanLine = null;
+      }
+      /* 见到董事长：全员主动打招呼（错峰触发，气泡不叠成一团） */
+      if (now - lastChairmanGreetAt > 1.15) {
+        const nearChairman = rigList
+          .filter((rig) => now >= rig.greetUntil
+            && Math.abs(rig.root.position.y - chairman.root.position.y) < 0.6
+            && now >= (chairmanGreetCooldown.get(rig.key) ?? 0))
+          .map((rig) => ({
+            rig,
+            dist: Math.hypot(
+              rig.root.position.x - chairman.root.position.x,
+              rig.root.position.z - chairman.root.position.z),
+          }))
+          .filter((entry) => entry.dist < 2.35)
+          .sort((a, b) => a.dist - b.dist);
+        const entry = nearChairman[0];
+        if (entry) {
+          const rig = entry.rig;
+          chairmanGreetCooldown.set(rig.key, now + 55 + Math.random() * 30);
+          lastChairmanGreetAt = now;
+          const status = stateRef.current.members.find((m) => m.key === rig.key)?.status ?? "idle";
+          if (status === "working" || status === "thinking" || rig.category === "desk") {
+            // 忙真实派单：简短招呼，绝不打断干活
+            sayBubble(rig, pickLine(CHAIRMAN_BUSY_LINES[rig.key] ?? ["🫡 董事长好！"]), 3.4);
+            rig.reactUntil = Math.max(rig.reactUntil, now + 1.6);
+          } else if (status === "rest" || rig.category === "rest") {
+            sayBubble(rig, "💤 董事长好…我眯一会儿就起来。", 3.4);
+          } else if (rig.targetPose === "treadmill" && rig.phaseState === "acting") {
+            sayBubble(rig, `🏃 董事长好！我运动完马上汇报！`, 3.6);
+            rig.reactUntil = Math.max(rig.reactUntil, now + 1.6);
+          } else {
+            startGreet([rig], [], 2.7, now);
+            rig.greetHeading = faceHeading(rig, chairman.root.position);
+            rig.label = "向董事长打招呼中";
+            if (!rig.seated && rig.key === "muse") {
+              setClip(rig, "Talk", { loop: true, timeScale: 0.95 }); // 总经理恭敬汇报姿态
+            }
+            sayBubble(rig, pickLine(CHAIRMAN_GREET_LINES[rig.key] ?? ["🫡 董事长好！"]), 4.4);
+            publishActivities();
+          }
+          queueChairmanReply(now);
+        } else if (activeScene.id === "office" && chairman.root.position.y < 0.6) {
+          // 鱼鱼小队见董事长：逐个错峰招呼，不一窝蜂刷屏
+          const fish = fishCrew.find((f) =>
+            now >= (chairmanGreetCooldown.get(f.spec.key) ?? 0)
+            && Math.hypot(f.root.position.x - chairman.root.position.x,
+              f.root.position.z - chairman.root.position.z) < 2.7);
+          if (fish) {
+            chairmanGreetCooldown.set(fish.spec.key, now + 75 + Math.random() * 30);
+            lastChairmanGreetAt = now;
+            fish.reactUntil = now + 1.1;
+            setPetBubble(fish,
+              pickLine(FISH_CHAIRMAN_LINES[fish.spec.key] ?? ["👋 董事长好！"]),
+              fish.spec.height + 0.85, now + 3.6);
+            queueChairmanReply(now, ["👋 鱼鱼小队，精神不错。", "😎 嗯，迎宾工作做得好。", "👍 好，继续 Happy EveryDay。"]);
+          } else if (now >= (chairmanGreetCooldown.get(BEAR_INFO.key) ?? 0)
+            && Math.hypot(bear.root.position.x - chairman.root.position.x,
+              bear.root.position.z - chairman.root.position.z) < 2.3) {
+            chairmanGreetCooldown.set(BEAR_INFO.key, now + 70 + Math.random() * 30);
+            lastChairmanGreetAt = now;
+            bear.state = "pause";
+            bear.timer = Math.max(bear.timer, 2.6);
+            bear.saluteUntil = now + 2;
+            bear.root.rotation.y = Math.atan2(
+              chairman.root.position.x - bear.root.position.x,
+              chairman.root.position.z - bear.root.position.z);
+            setPetBubble(bear, pickLine(BEAR_CHAIRMAN_LINES), 2.85, now + 3.8);
+            queueChairmanReply(now, ["🐻 熊哥，辛苦了，继续巡逻。", "👍 安全交给你，我放心。", "😎 墨镜不错，继续保持。"]);
+          }
         }
       }
       // 成员相遇：走近自动停下招呼
@@ -3890,7 +4152,22 @@ export function Office3D({
       if (!rig) return;
       const idx = [...rigs.keys()].indexOf(key);
       const base = activeScene.museSpot;
-      const spot: Spot = { ...base, id: `summon-${key}`, x: base.x + (idx - 2) * 0.55 };
+      /* 董事长在一楼视察时，成员直接到董事长面前听令，不必上楼扑空；
+         董事长在二楼时照旧上楼排开等指令。 */
+      const chairmanDownstairs = activeScene.id === "office"
+        && chairman.root.position.y < 0.6;
+      const spot: Spot = chairmanDownstairs
+        ? {
+          ...base, id: `summon-${key}`,
+          x: clamp(chairman.root.position.x + (idx - 2) * 0.55,
+            -activeScene.bounds.x, activeScene.bounds.x),
+          z: clamp(chairman.root.position.z + 1.05,
+            activeScene.bounds.zMin, activeScene.bounds.zMax),
+          y: 0,
+          heading: Math.PI,
+          label: "董事长面前等指令",
+        }
+        : { ...base, id: `summon-${key}`, x: base.x + (idx - 2) * 0.55 };
       const alreadyThere = rig.category === "summon" && rig.phaseState === "acting";
       if (alreadyThere) {
         setBubble(rig, "🫡 董事长，请下指令");
@@ -3974,6 +4251,687 @@ export function Office3D({
       spawnRipple(new THREE.Vector3(dest.x, dest.y, dest.z), rig.color);
     };
 
+    /* ---------------- 董事长自主行程：起身/踱步/视察/回座 ---------------- */
+    const CHAIRMAN_FRONT = { x: -2.45, z: -3.16, y: FLOOR2_Y };
+    let chairmanPendingStops: ChairmanStop[] = [];
+    let chairmanPendingPurpose: "stroll" | "inspect" | "return" | "beach" = "stroll";
+    let chairmanStretchFirst = false;
+    let chairmanTransitionFrom = new THREE.Vector3();
+    let chairmanTransitionTo = new THREE.Vector3();
+    let chairmanTransitionStart = 0;
+    const shuffled = <T,>(items: T[]): T[] => {
+      const copy = [...items];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j]!, copy[i]!];
+      }
+      return copy;
+    };
+    const weightedPick = <T extends string>(options: { kind: T; weight: number }[]): T => {
+      const total = options.reduce((sum, o) => sum + Math.max(0.01, o.weight), 0);
+      let roll = Math.random() * total;
+      for (const option of options) {
+        roll -= Math.max(0.01, option.weight);
+        if (roll <= 0) return option.kind;
+      }
+      return options[options.length - 1]!.kind;
+    };
+    const chairmanWalkLabel = () =>
+      chairmanWalkPurpose === "inspect" ? "下楼视察工作中"
+      : chairmanWalkPurpose === "return" ? "回二楼办公室路上"
+      : chairmanWalkPurpose === "beach" ? "沙滩散步巡视中"
+      : "二楼踱步巡视中";
+    const beginChairmanStop = (now: number) => {
+      const stop = chairmanStops.shift();
+      if (!stop) {
+        if (chairmanWalkPurpose === "return") {
+          chairmanMode = "sitDown";
+          chairmanStandTarget = 0;
+          chairmanTransitionFrom.copy(chairman.root.position);
+          chairmanTransitionTo.set(CHAIRMAN_POS.x, CHAIRMAN_POS.y, CHAIRMAN_POS.z);
+          chairmanTransitionStart = now;
+          chairmanModeUntil = now + 1.35;
+          setChairmanLabel("回老板椅坐下中");
+        } else if (activeScene.id !== "office") {
+          chairmanMode = "seated";
+          chairmanActivity = Math.random() < 0.45 ? "cigar" : "tea";
+          chairmanLastKind = chairmanActivity;
+          if (chairmanActivity === "cigar") chairmanLastCigarAt = now;
+          setChairmanLabel(chairmanActivity === "cigar" ? "沙滩抽雪茄看海中" : "沙滩喝茶看海中");
+          chairmanNextDecision = now + 16 + Math.random() * 20;
+        } else {
+          // 踱步/视察结束：自己回二楼（台词每次不一样）
+          chairmanWalkPurpose = "return";
+          chairmanStops = [{
+            ...CHAIRMAN_FRONT, heading: chairman.homeHeading, label: "回二楼办公室路上",
+            lines: [], dwell: [0, 0],
+          }];
+          if (Math.random() < 0.75) {
+            sayChairman(pickLine([
+              "👌 视察完毕，都不错，回二楼。",
+              "😎 嗯，心里有数了，上楼喝茶。",
+              "👍 状态都在线，我回办公室了。",
+              "✨ 转一圈神清气爽，回座。",
+            ]), 4);
+          }
+          beginChairmanStop(now);
+        }
+        return;
+      }
+      chairmanStop = stop;
+      chairmanMode = "walk";
+      chairmanStuckTimer = 0;
+      chairmanStuckCount = 0;
+      chairmanStuckAnchor = { x: chairman.root.position.x, z: chairman.root.position.z };
+      chairmanPath = buildPath(
+        chairman.root.position.clone(), stop, activeScene.id !== "office", true);
+      setChairmanLabel(chairmanWalkLabel());
+    };
+    const startChairmanWalk = (
+      stops: ChairmanStop[], purpose: "stroll" | "inspect" | "return" | "beach", now: number,
+    ) => {
+      chairmanStops = [...stops];
+      chairmanWalkPurpose = purpose;
+      if (purpose === "inspect") chairmanLastInspectAt = now;
+      beginChairmanStop(now);
+    };
+    const strollStops = (): ChairmanStop[] => {
+      const pool: ChairmanStop[] = [
+        {
+          x: -1.55, z: -0.58, y: FLOOR2_Y, heading: 0.08, label: "二楼栏杆俯瞰大厅",
+          lines: ["👀 楼下都忙着呢，不错。", "😎 俯瞰全场，这就是董事长视角。", "👍 大厅秩序井然，继续保持。"],
+          dwell: [4.5, 8], activity: Math.random() < 0.4 ? "cigar" : "tea",
+        },
+        {
+          x: -4.35, z: -0.62, y: FLOOR2_Y, heading: 0.25, label: "二楼栏杆俯瞰大厅",
+          lines: ["👀 鱼鱼小队站得挺精神。", "😎 从这儿看，办公室真有样。", "👌 嗯，都在状态里。"],
+          dwell: [4, 7.5],
+        },
+        {
+          x: -5.15, z: -1.35, y: FLOOR2_Y, heading: -0.72, label: "看企业文化墙",
+          lines: ["✨ 董事长最帅——文化墙写得好。", "😎 都爱董事长，听董事长的话。", "👍 企业文化，入脑入心。"],
+          dwell: [4.5, 8],
+        },
+        {
+          x: -1.3, z: -3.5, y: FLOOR2_Y, heading: Math.PI, label: "书柜前翻翻书",
+          lines: ["📚 偶尔翻翻书，充充电。", "🤔 这本不错，回头让 Muse 总结。", "✨ 董事长也要持续进化。"],
+          dwell: [4, 7],
+        },
+        {
+          x: -0.18, z: -1.15, y: FLOOR2_Y, heading: Math.PI / 2, label: "会议室门口看看",
+          lines: ["👀 会议室整洁，下次开会在这儿。", "👌 嗯，会议纪要都跟上。", "😎 大事开小会，小事不开会。"],
+          dwell: [3.5, 6.5],
+        },
+        {
+          x: -3.55, z: -1.75, y: FLOOR2_Y, heading: 0.5, label: "会客区站站",
+          lines: ["🛋️ 会客区不错，客人来了有面子。", "😎 站一会儿，活动活动筋骨。", "👀 楼下工位区一览无余。"],
+          dwell: [3.5, 6.5], activity: Math.random() < 0.35 ? "cigar" : "tea",
+        },
+      ];
+      const stops = shuffled(pool).slice(0, 1 + Math.floor(Math.random() * 3));
+      if (Math.random() < 0.28) {
+        stops.push({
+          x: 4.75, z: -0.78, y: FLOOR2_Y, heading: 0.35, label: "露台透透气",
+          lines: ["🌤️ 露台风景不错，透透气。", "😎 站高望远，心里有数。", "✨ 这露台，值了。"],
+          dwell: [5, 9], activity: Math.random() < 0.5 ? "cigar" : "tea",
+        });
+      }
+      return stops;
+    };
+    const inspectStops = (): ChairmanStop[] => {
+      const zones: ChairmanStop[] = [
+        {
+          x: 0, z: 0.12, y: 0, heading: Math.PI, label: "视察工位区",
+          lines: ["👀 工位区都坐满了，好。", "👍 键盘声就是生产力。", "😎 总经理居中，调度有方。"],
+          dwell: [4, 7],
+        },
+        {
+          x: 2.75, z: 2.12, y: 0, heading: Math.PI, label: "圆桌边看看",
+          lines: ["💬 圆桌碰头，效率不错。", "👌 有问题当面聊，别隔夜。", "😎 这氛围，我喜欢。"],
+          dwell: [3.5, 6.5],
+        },
+        {
+          x: -3.35, z: 2.15, y: 0, heading: -0.4, label: "阅读区看看",
+          lines: ["📖 看书充电，好习惯。", "✨ 学习型团队，就是不一样。", "👍 劳逸结合，继续保持。"],
+          dwell: [3.5, 6.5],
+        },
+        {
+          x: 1.4, z: -2.12, y: 0, heading: Math.PI, label: "茶水间门口看看",
+          lines: ["☕ 茶水间补给跟上，别断咖啡。", "👀 喝水休息，别硬扛。", "👌 后勤保障，也是战斗力。"],
+          dwell: [3.5, 6],
+        },
+        {
+          x: -4.75, z: 3.5, y: 0, heading: 0, label: "鱼鱼迎宾角检阅",
+          lines: ["🐟 鱼鱼小队，精神！", "😎 迎宾工作做得不错。", "👍 Happy EveryDay，继续。"],
+          dwell: [4, 7],
+        },
+        {
+          x: 4.15, z: 3.35, y: 0, heading: -0.5, label: "健身区看看",
+          lines: ["🏃 身体是革命的本钱。", "💪 运动完干活更带劲。", "👍 久坐的都起来活动活动。"],
+          dwell: [3.5, 6.5],
+        },
+        {
+          x: 0.95, z: 3.5, y: 0, heading: 0, label: "前台接待区看看",
+          lines: ["👀 前台整洁，客人来了有面子。", "👌 第一印象很重要。", "😎 嗯，像个大公司了。"],
+          dwell: [3.5, 6],
+        },
+        {
+          x: -4.3, z: -2.25, y: 0, heading: Math.PI, label: "杂物间门口看看",
+          lines: ["👀 杂物间门口整齐，不错。", "👌 物资管理也要有章法。", "😎 细节见真章。"],
+          dwell: [3, 5.5],
+        },
+      ];
+      const stops = shuffled(zones).slice(0, 2 + Math.floor(Math.random() * 2));
+      // 随机走到一两位成员身边停下看看（位置按当下真实位置生成）
+      const members = shuffled([...rigs.values()]).slice(0, Math.random() < 0.55 ? 2 : 1);
+      for (const rig of members) {
+        if (rig.root.position.y > 0.4) continue;
+        const south = rig.category === "desk";
+        const angle = Math.random() * Math.PI * 2;
+        const x = clamp(
+          rig.root.position.x + (south ? (Math.random() - 0.5) * 0.7 : Math.cos(angle) * 1.2),
+          -5.9, 5.9);
+        const z = clamp(
+          rig.root.position.z + (south ? 1.18 : Math.sin(angle) * 1.2), -2.35, 4.15);
+        stops.push({
+          x, z, y: 0,
+          heading: Math.atan2(rig.root.position.x - x, rig.root.position.z - z),
+          label: `走到 ${rig.name} 身边看看`,
+          lines: [
+            `👀 ${rig.name}，忙什么呢？`,
+            `👍 ${rig.name}，状态不错，继续。`,
+            `😎 ${rig.name}，有困难直接说。`,
+            `✨ ${rig.name}，我看好你。`,
+          ],
+          dwell: [4, 7], faceKey: rig.key,
+        });
+      }
+      // 路线每次不同：西→东巡一遍 / 先去东边再往回 / 完全随机
+      const style = Math.random();
+      if (style < 0.5) stops.sort((a, b) => a.x - b.x);
+      else if (style < 0.8) stops.sort((a, b) => b.x - a.x);
+      return stops;
+    };
+    const beachStops = (): ChairmanStop[] => {
+      const points = shuffled(activeScene.wanderPoints).slice(0, 2 + Math.floor(Math.random() * 2));
+      return points.map(([x, z], i) => ({
+        x, z, y: 0, heading: Math.random() * Math.PI * 2 - Math.PI,
+        label: i === 0 ? "沙滩散步看看海" : "沙滩巡视中",
+        lines: ["🌊 海风舒服，状态拉满。", "😎 沙滩办公，别有一番滋味。", "👍 都放松点，灵感自己来。", "✨ 看看海，心里有数了。"],
+        dwell: [4, 8] as [number, number],
+        activity: Math.random() < 0.4 ? "cigar" as const : "tea" as const,
+      }));
+    };
+    const decideChairman = (now: number) => {
+      chairmanEnergy = clamp(chairmanEnergy + (Math.random() - 0.42) * 0.28, 0.15, 1);
+      if (activeScene.id !== "office") {
+        const kind = weightedPick([
+          { kind: "tea", weight: chairmanActivity === "tea" ? 1.1 : 2.2 },
+          { kind: "cigar", weight: chairmanLastKind === "cigar" ? 0.5 : 1.9 },
+          { kind: "stroll", weight: 1.5 + chairmanEnergy * 1.8 },
+        ]);
+        chairmanLastKind = kind;
+        if (kind === "stroll") {
+          sayChairman(pickLine(["🚶 我去沙滩上转转。", "🌊 走走，看看海。", "😎 活动活动，你们继续。"]), 3.6);
+          startChairmanWalk(beachStops(), "beach", now);
+        } else {
+          chairmanActivity = kind;
+          if (kind === "cigar") chairmanLastCigarAt = now;
+          setChairmanLabel(kind === "cigar" ? "沙滩抽雪茄看海中" : "沙滩喝茶看海中");
+          sayChairman(kind === "cigar"
+            ? pickLine(["🚬 海边来一支雪茄，舒坦。", "😎 雪茄配海风，绝了。"])
+            : pickLine(["🍵 喝口茶，看会儿海。", "😎 沙滩喝茶，心旷神怡。"]), 4);
+          chairmanNextDecision = now + 16 + Math.random() * 20;
+        }
+        return;
+      }
+      // 有人上楼等指令时董事长不走开，先听令
+      const waiting = [...rigs.values()].some((r) =>
+        r.category === "summon" && ((r.targetSpot?.y ?? 0) > 1 || r.root.position.y > 1));
+      if (waiting) {
+        chairmanNextDecision = now + 9 + Math.random() * 7;
+        return;
+      }
+      chairmanDecisions += 1;
+      // 开场前两次决策偏向行动：打开页面不久就看到董事长起身，不死坐
+      const opening = chairmanDecisions <= 2;
+      const kind = weightedPick([
+        { kind: "tea", weight: opening ? 0.25 : chairmanActivity === "tea" ? 1.15 : 2.3 },
+        {
+          kind: "cigar",
+          weight: (chairmanLastKind === "cigar" ? 0.35 : 1.8)
+            + Math.min(2, (now - chairmanLastCigarAt) / 45),
+        },
+        { kind: "stroll", weight: (opening ? 2.4 : 1.35) + chairmanEnergy * 1.9 },
+        {
+          kind: "inspect",
+          weight: (opening ? 2.6 : 0.85) + chairmanEnergy * 1.35
+            + Math.min(3.4, (now - chairmanLastInspectAt) / 36),
+        },
+      ]);
+      chairmanLastKind = kind;
+      if (kind === "tea" || kind === "cigar") {
+        chairmanActivity = kind;
+        if (kind === "cigar") chairmanLastCigarAt = now;
+        setChairmanLabel(kind === "cigar" ? "二楼抽雪茄中" : "二楼办公室喝茶中");
+        if (Math.random() < 0.8) {
+          sayChairman(kind === "cigar"
+            ? pickLine([
+              "🚬 来一支雪茄，慢慢品。",
+              "😎 雪茄配墨镜，董事长标配。",
+              "💨 抽一口，思路都通透了。",
+              "✨ 不急，享受这一刻。",
+            ])
+            : pickLine([
+              "🍵 茶香四溢，心里有数。",
+              "😎 喝口茶，看看全员状态。",
+              "👌 坐镇二楼，运筹帷幄。",
+              "🍵 这茶不错，回甘。",
+            ]), 4.2);
+        }
+        chairmanNextDecision = now + (kind === "cigar" ? 17 : 15) + Math.random() * 18;
+        return;
+      }
+      // 起身：先伸展一下的概率过半，再踱步/下楼视察
+      chairmanPendingStops = kind === "inspect" ? inspectStops() : strollStops();
+      chairmanPendingPurpose = kind;
+      chairmanStretchFirst = Math.random() < 0.6;
+      chairmanMode = "standUp";
+      chairmanStandTarget = 1;
+      chairmanTransitionFrom.copy(chairman.root.position);
+      chairmanTransitionTo.set(CHAIRMAN_FRONT.x, CHAIRMAN_FRONT.y, CHAIRMAN_FRONT.z);
+      chairmanTransitionStart = now;
+      chairmanModeUntil = now + 1.35;
+      setChairmanLabel("起身活动活动中");
+      sayChairman(kind === "inspect"
+        ? pickLine([
+          "🚶 坐久了，我下楼视察一圈。",
+          "👀 走，去一楼看看大家。",
+          "😎 董事长亲临一楼，都精神点。",
+          "🚶 下楼转转，看看真实进度。",
+        ])
+        : pickLine([
+          "🚶 起来转转，活动活动。",
+          "😎 二楼踱步，看看文化墙。",
+          "👀 站起来俯瞰一下大厅。",
+        ]), 4.2);
+    };
+    const resetChairmanForScene = (def: SceneDef) => {
+      chairmanMode = "seated";
+      chairmanActivity = "tea";
+      chairmanLastKind = "tea";
+      chairmanPath = [];
+      chairmanStops = [];
+      chairmanStop = null;
+      pendingChairmanLine = null;
+      chairmanPauseUntil = 0;
+      chairmanStand = def.id === "office" ? 0 : 1;
+      chairmanStandTarget = chairmanStand;
+      chairmanDecisions = 0;
+      chairmanNextDecision = elapsed + 10 + Math.random() * 9;
+      chairmanLastInspectAt = elapsed - 25;
+      chairmanLastCigarAt = elapsed - 10;
+      clearChairmanBubble();
+      setChairmanLabel(def.id === "office" ? "二楼办公室喝茶中" : "沙滩喝茶看海中");
+    };
+
+    const tmpVec = new THREE.Vector3();
+    const updateChairman = (now: number, dt: number, amp: number) => {
+      const office = activeScene.id === "office";
+      /* 状态机推进 */
+      if (chairmanMode === "seated") {
+        chairmanStandTarget = office ? 0 : 1;
+        if (now >= chairmanNextDecision && now >= chairman.pointUntil
+          && now >= chairman.reactUntil) {
+          decideChairman(now);
+        }
+      } else if (chairmanMode === "standUp" || chairmanMode === "sitDown") {
+        const span = Math.max(0.01, chairmanModeUntil - chairmanTransitionStart);
+        const f = clamp((now - chairmanTransitionStart) / span, 0, 1);
+        const ease = f * f * (3 - 2 * f);
+        chairman.root.position.lerpVectors(chairmanTransitionFrom, chairmanTransitionTo, ease);
+        chairman.root.rotation.y = dampAngle(
+          chairman.root.rotation.y, chairman.homeHeading, 5, dt);
+        if (f >= 1) {
+          if (chairmanMode === "standUp") {
+            if (chairmanStretchFirst) {
+              chairmanMode = "stretch";
+              chairmanModeUntil = now + 3.2 + Math.random() * 2;
+              setChairmanLabel("起身伸展中");
+              if (Math.random() < 0.7) {
+                sayChairman(pickLine(["🙆 伸个懒腰，舒服。", "💪 活动活动筋骨。", "😎 站起来，气场全开。"]), 3.4);
+              }
+            } else {
+              startChairmanWalk(chairmanPendingStops, chairmanPendingPurpose, now);
+            }
+          } else {
+            chairmanMode = "seated";
+            chairmanActivity = "tea";
+            chairmanLastKind = "tea";
+            setChairmanLabel("二楼办公室喝茶中");
+            chairmanNextDecision = now + 17 + Math.random() * 24;
+            if (Math.random() < 0.65) {
+              sayChairman(pickLine([
+                "🍵 回来了，喝口茶。",
+                "😎 巡视完毕，坐镇二楼。",
+                "👌 都不错，继续保持。",
+              ]), 3.8);
+            }
+          }
+        }
+      } else if (chairmanMode === "stretch") {
+        chairman.root.rotation.y = dampAngle(
+          chairman.root.rotation.y, chairman.homeHeading + Math.sin(now * 0.9) * 0.12, 4, dt);
+        if (now >= chairmanModeUntil) {
+          startChairmanWalk(chairmanPendingStops, chairmanPendingPurpose, now);
+        }
+      } else if (chairmanMode === "pause") {
+        const stop = chairmanStop;
+        if (stop) {
+          let heading = stop.heading;
+          if (stop.faceKey) {
+            const rig = rigs.get(stop.faceKey);
+            if (rig) {
+              heading = Math.atan2(
+                rig.root.position.x - chairman.root.position.x,
+                rig.root.position.z - chairman.root.position.z);
+            }
+          }
+          if (now >= chairman.pointUntil) {
+            chairman.root.rotation.y = dampAngle(chairman.root.rotation.y, heading, 4.5, dt);
+          }
+        }
+        if (now >= chairmanModeUntil && now >= chairmanPauseUntil) {
+          chairmanActivity = "tea";
+          beginChairmanStop(now);
+        }
+      } else if (chairmanMode === "walk" && now >= chairmanPauseUntil) {
+        const target = chairmanPath[0];
+        if (!target) {
+          // 到达停留点：停下看看、说一句、点头/抽口雪茄
+          const stop = chairmanStop;
+          if (stop && (stop.dwell[1] > 0)) {
+            chairmanMode = "pause";
+            chairmanModeUntil = now + stop.dwell[0]
+              + Math.random() * Math.max(0.1, stop.dwell[1] - stop.dwell[0]);
+            chairmanActivity = stop.activity ?? "tea";
+            if (chairmanActivity === "cigar") chairmanLastCigarAt = now;
+            setChairmanLabel(stop.label);
+            if (stop.lines.length > 0 && now >= chairmanBubbleUntil) {
+              sayChairman(pickLine(stop.lines), 4.4);
+            }
+            chairman.reactUntil = Math.max(chairman.reactUntil, now + 1.6);
+          } else {
+            beginChairmanStop(now);
+          }
+        } else {
+          const dx = target.x - chairman.root.position.x;
+          const dz = target.z - chairman.root.position.z;
+          const dist = Math.hypot(dx, dz);
+          const onStairs = office
+            && Math.abs(chairman.root.position.x - STAIR_X) < 0.45
+            && chairman.root.position.z < 1.75 && chairman.root.position.z > -2.95
+            && Math.abs(target.y - chairman.root.position.y) > 0.02;
+          if (dist < 0.1) {
+            chairmanPath.shift();
+          } else {
+            let vx = dx / dist;
+            let vz = dz / dist;
+            let speedScale = 1;
+            // 避人：成员/熊哥/鱼鱼都不穿，迎面减速侧身
+            const people: { x: number; z: number; r: number }[] = [];
+            for (const rig of rigs.values()) {
+              if (Math.abs(rig.root.position.y - chairman.root.position.y) < 0.5) {
+                // 停靠目标成员身边时缩小避让半径，能稳稳停在面前不绕圈
+                const r = chairmanStop?.faceKey === rig.key ? 0.55 : 0.92;
+                people.push({ x: rig.root.position.x, z: rig.root.position.z, r });
+              }
+            }
+            if (office && chairman.root.position.y < 0.5) {
+              people.push({ x: bear.root.position.x, z: bear.root.position.z, r: 0.95 });
+              for (const fish of fishCrew) {
+                people.push({ x: fish.root.position.x, z: fish.root.position.z, r: 0.58 });
+              }
+            }
+            for (const person of people) {
+              const ox = chairman.root.position.x - person.x;
+              const oz = chairman.root.position.z - person.z;
+              const od = Math.hypot(ox, oz);
+              if (od > 0.001 && od < person.r) {
+                const push = onStairs ? 0 : ((person.r - od) / person.r) * 1.5;
+                vx += (ox / od) * push;
+                vz += (oz / od) * push;
+                const ahead = (-ox / od) * (dx / dist) + (-oz / od) * (dz / dist);
+                if (ahead > 0.45) {
+                  speedScale = Math.min(speedScale, clamp((od - 0.42) / 0.65, 0.32, 1));
+                }
+              }
+            }
+            const vlen = Math.hypot(vx, vz) || 1;
+            const wantHeading = Math.atan2(vx, vz);
+            let headingDiff = Math.abs(wantHeading - chairman.root.rotation.y) % (Math.PI * 2);
+            if (headingDiff > Math.PI) headingDiff = Math.PI * 2 - headingDiff;
+            if (headingDiff > 1.15) speedScale = 0;
+            else if (headingDiff > 0.55) speedScale *= 0.45;
+            const speed = (onStairs ? 0.95
+              : chairmanWalkPurpose === "return" ? 1.5
+              : chairmanWalkPurpose === "inspect" ? 1.38 : 1.22) * (reduced ? 0.85 : 1);
+            const step = Math.min(dist, speed * speedScale * dt);
+            chairman.root.position.x += (vx / vlen) * step;
+            chairman.root.position.z += (vz / vlen) * step;
+            chairman.root.position.y += (target.y - chairman.root.position.y)
+              * Math.min(1, step / dist);
+            chairman.root.rotation.y = dampAngle(chairman.root.rotation.y, wantHeading, 8, dt);
+            chairmanWalkPhase += dt * speed * speedScale * 5.4;
+            // 卡住自检：重寻路，实在不行侧步绕开（侧步点先验不穿墙）
+            chairmanStuckTimer += dt;
+            if (chairmanStuckTimer >= 1.2) {
+              const moved = Math.hypot(
+                chairman.root.position.x - chairmanStuckAnchor.x,
+                chairman.root.position.z - chairmanStuckAnchor.z);
+              chairmanStuckTimer = 0;
+              chairmanStuckAnchor = { x: chairman.root.position.x, z: chairman.root.position.z };
+              if (moved < 0.05 && chairmanStop) {
+                chairmanStuckCount += 1;
+                chairmanPath = buildPath(
+                  chairman.root.position.clone(), chairmanStop, !office, true);
+                if (chairmanStuckCount >= 2) {
+                  const floorObs = !office ? beachObstacles
+                    : chairman.root.position.y > 1.8 ? OFFICE_OBSTACLES_F2
+                    : chairman.root.position.y < 0.4 ? OFFICE_OBSTACLES_F1 : [];
+                  for (const side of [1, -1]) {
+                    const cand = {
+                      x: clamp(chairman.root.position.x - (dz / dist) * side * 0.7,
+                        -activeScene.bounds.x, activeScene.bounds.x),
+                      z: clamp(chairman.root.position.z + (dx / dist) * side * 0.7,
+                        activeScene.bounds.zMin, activeScene.bounds.zMax),
+                    };
+                    if (!segmentBlocked(chairman.root.position, cand, floorObs, 0.12)) {
+                      chairmanPath.unshift(
+                        new THREE.Vector3(cand.x, chairman.root.position.y, cand.z));
+                      break;
+                    }
+                  }
+                  chairmanStuckCount = 0;
+                }
+              } else {
+                chairmanStuckCount = 0;
+              }
+            }
+          }
+          // 家具硬碰撞兜底（楼梯通道豁免，与成员同一套规则）
+          const next = chairmanPath[0];
+          const stairChannel = office && next && next.x < -5.3
+            && next.z < 1.95 && next.z > -2.95;
+          if (!stairChannel && !(next && Math.abs(next.y - chairman.root.position.y) > 0.3)) {
+            if (!office) {
+              if (beachObstacles.length > 0) {
+                resolveCollision(chairman.root.position, beachObstacles, 0.16, chairmanStop);
+              }
+            } else if (chairman.root.position.y > 1.8) {
+              resolveCollision(chairman.root.position, OFFICE_OBSTACLES_F2, 0.16, chairmanStop);
+            } else if (chairman.root.position.y < 0.4) {
+              resolveCollision(chairman.root.position, OFFICE_OBSTACLES_F1, 0.16, chairmanStop);
+            }
+          }
+          chairman.root.position.x = clamp(
+            chairman.root.position.x, -activeScene.bounds.x, activeScene.bounds.x);
+          chairman.root.position.z = clamp(
+            chairman.root.position.z, activeScene.bounds.zMin, activeScene.bounds.zMax);
+        }
+      }
+
+      /* 主动点名表扬（坐着/停留时，间隔随机不机械） */
+      if (now >= nextPraiseAt && now >= chairman.pointUntil && !chairman.bubble
+        && (chairmanMode === "seated" || chairmanMode === "pause")) {
+        nextPraiseAt = now + 48 + Math.random() * 36;
+        const current = stateRef.current.members;
+        const busy = current.filter((m) => m.status === "working" || m.status === "thinking");
+        const pick = busy[Math.floor(Math.random() * busy.length)]
+          ?? current[Math.floor(Math.random() * current.length)];
+        if (pick) {
+          chairman.pointUntil = now + 3.4;
+          chairman.pointKey = pick.key;
+          sayChairman(pickLine([
+            `👍 ${pick.name}，干得不错`,
+            `✨ ${pick.name}，状态很好`,
+            `😎 ${pick.name}，继续保持`,
+            `👌 ${pick.name}，我看好你`,
+          ]), 3.6);
+          const rig = rigs.get(pick.key);
+          if (rig && now >= rig.greetUntil) {
+            setBubble(rig, "🫡 谢谢董事长");
+            rig.reactUntil = now + 3;
+          }
+        }
+      }
+      /* 自主进化：自己扶正墨镜自检（走路时不扶，气泡偶尔才冒） */
+      if (now >= chairman.nextAdjustAt && now >= chairman.pointUntil
+        && chairmanMode !== "walk" && chairman.shades.visible) {
+        chairman.adjustUntil = now + 1.5;
+        chairman.nextAdjustAt = now + 46 + Math.random() * 40;
+        if (!chairman.bubble && Math.random() < 0.35) {
+          sayChairman("😎 墨镜扶正，自检完成", 2.6);
+        }
+      }
+      if (chairman.shades.visible) {
+        const adjusting = now < chairman.adjustUntil;
+        const dip = adjusting
+          ? Math.sin(((chairman.adjustUntil - now) / 1.5) * Math.PI) * 0.03 : 0;
+        chairman.shades.position.y = 0.03 - dip;
+        chairman.shades.rotation.x = dip * 1.6;
+      }
+      if (chairman.bubble && now >= chairmanBubbleUntil && now >= chairman.pointUntil) {
+        clearChairmanBubble();
+      }
+
+      /* 姿态动画：坐/站/走/伸展/喝茶/雪茄/指人/扶墨镜 */
+      chairmanStand = damp(chairmanStand, chairmanStandTarget, 2.6, dt);
+      const walking = chairmanMode === "walk" && now >= chairmanPauseUntil;
+      const stretching = chairmanMode === "stretch";
+      const smoking = chairmanActivity === "cigar"
+        && (chairmanMode === "seated" || chairmanMode === "pause");
+      const drinking = chairmanActivity === "tea"
+        && (chairmanMode === "seated" || chairmanMode === "pause");
+      chairman.shin.cup.visible = drinking;
+      chairman.shin.cigar.visible = smoking || (now < chairman.pointUntil && chairmanActivity === "cigar");
+      const bob = walking && !reduced ? Math.abs(Math.sin(chairmanWalkPhase)) * 0.035 : 0;
+      chairman.shin.group.position.y = chairmanStand * 0.2 + bob
+        + Math.sin(now * 1.6) * 0.008 * amp;
+      const swing = walking ? Math.sin(chairmanWalkPhase) * 0.52 * amp : 0;
+      const legLTarget = lerp(-1.42, swing, chairmanStand);
+      const legRTarget = lerp(-1.42, -swing, chairmanStand);
+      chairman.shin.legL.rotation.x = damp(chairman.shin.legL.rotation.x, legLTarget, 10, dt);
+      chairman.shin.legR.rotation.x = damp(chairman.shin.legR.rotation.x, legRTarget, 10, dt);
+      const kneeBend = walking ? Math.max(0, -Math.sin(chairmanWalkPhase)) * 0.55 : 0;
+      const kneeBendR = walking ? Math.max(0, Math.sin(chairmanWalkPhase)) * 0.55 : 0;
+      chairman.shin.kneeL.rotation.x = damp(
+        chairman.shin.kneeL.rotation.x, lerp(1.32, kneeBend, chairmanStand), 10, dt);
+      chairman.shin.kneeR.rotation.x = damp(
+        chairman.shin.kneeR.rotation.x, lerp(1.32, kneeBendR, chairmanStand), 10, dt);
+      // 雪茄节奏：抬手吸一口、放下、缓缓吐烟（周期带随机感）
+      const puffCycle = (now * 0.16 + 0.3) % 1;
+      const puffRaise = smoking
+        ? Math.pow(Math.max(0, Math.sin(puffCycle * Math.PI * 2)), 1.6) : 0;
+      const adjustingNow = now < chairman.adjustUntil;
+      const pointingNow = now < chairman.pointUntil || now < chairman.reactUntil;
+      const armRTargetX = adjustingNow ? -2.35
+        : stretching ? -2.75
+        : pointingNow && chairmanMode !== "walk" ? -1.55
+        : smoking ? lerp(-0.28, -2.02, puffRaise)
+        : walking ? -swing * 0.85
+        : -0.08;
+      chairman.shin.armR.rotation.x = damp(chairman.shin.armR.rotation.x, armRTargetX, 7, dt);
+      chairman.shin.armR.rotation.z = damp(
+        chairman.shin.armR.rotation.z,
+        stretching ? 0.55 : smoking ? lerp(0.12, 0.52, puffRaise) : pointingNow ? -0.15 : 0.1,
+        7, dt);
+      const armLTargetX = stretching ? -2.75
+        : walking ? swing * 0.85
+        : drinking ? -0.35 + Math.sin(now * 0.9) * 0.07 * amp
+        : -0.12 + Math.sin(now * 1.1) * 0.04 * amp;
+      chairman.shin.armL.rotation.x = damp(chairman.shin.armL.rotation.x, armLTargetX, 6, dt);
+      chairman.shin.armL.rotation.z = damp(
+        chairman.shin.armL.rotation.z, stretching ? -0.55 : -0.1, 6, dt);
+      // 头：走路看前方、停留环视、吸雪茄微仰、发话点头
+      chairman.shin.head.rotation.x = Math.sin(now * 1.1) * 0.045 * amp
+        - puffRaise * 0.14
+        + (pointingNow ? Math.sin(now * 6) * 0.03 * amp : 0)
+        + (chairmanMode === "pause" ? Math.abs(Math.sin(now * 2.2)) * 0.05 * amp : 0);
+      chairman.shin.head.rotation.y = walking
+        ? Math.sin(now * 0.7) * 0.08 * amp
+        : Math.sin(now * 0.45) * 0.14 * amp;
+      // 坐着时朝向：平时看大厅，指人时转身对准对方
+      if (chairmanMode === "seated" || stretching) {
+        let headingTarget = chairman.homeHeading + Math.sin(now * 0.22) * 0.16 * amp;
+        if (!office) headingTarget = 0.25 + Math.sin(now * 0.2) * 0.2 * amp;
+        if (now < chairman.pointUntil) {
+          const targetRig = rigs.get(chairman.pointKey);
+          if (targetRig) {
+            headingTarget = Math.atan2(
+              targetRig.root.position.x - chairman.root.position.x,
+              targetRig.root.position.z - chairman.root.position.z);
+          }
+        }
+        chairman.root.rotation.y = dampAngle(chairman.root.rotation.y, headingTarget, 4.5, dt);
+      }
+      chairman.rig.nameplate.position.y = 1.92 + chairmanStand * 0.2;
+      if (chairman.bubble) {
+        chairman.bubble.position.y = 2.34 + chairmanStand * 0.22
+          + Math.sin(now * 2.4) * 0.03 * amp;
+      }
+      // 茶桌热气（家具留在二楼）
+      for (const puff of chairman.steam) {
+        const seed = puff.userData.seed as number;
+        const cycle = (now * 0.35 + seed) % 1;
+        puff.position.y = 0.68 + cycle * 0.4;
+        puff.position.x = -1.02 + seed * 0.14 + Math.sin(now * 1.6 + seed * 9) * 0.03;
+        const mat = puff.material as THREE.MeshBasicMaterial;
+        mat.opacity = 0.42 * (1 - cycle);
+        puff.scale.setScalar(0.7 + cycle * 1.1);
+      }
+      /* 雪茄烟雾：贴火头升起、扩散、淡出；火头呼吸发亮 */
+      const emberMat = chairman.shin.ember.material as THREE.MeshStandardMaterial;
+      emberMat.emissiveIntensity = smoking ? 1.3 + puffRaise * 1.8 : 0.7;
+      if (smoking) {
+        chairman.shin.ember.getWorldPosition(tmpVec);
+        chairman.root.worldToLocal(tmpVec);
+      }
+      for (const puff of chairman.shin.cigarSmoke) {
+        puff.visible = smoking;
+        if (!smoking) continue;
+        const seed = puff.userData.seed as number;
+        const cycle = (now * 0.22 + seed) % 1;
+        puff.position.set(
+          tmpVec.x + Math.sin(now * 1.3 + seed * 12) * 0.05 * cycle - cycle * 0.08,
+          tmpVec.y + 0.05 + cycle * 0.55,
+          tmpVec.z + Math.cos(now * 1.1 + seed * 9) * 0.04 * cycle,
+        );
+        const mat = puff.material as THREE.MeshBasicMaterial;
+        mat.opacity = 0.34 * (1 - cycle) * (0.55 + puffRaise * 0.45);
+        puff.scale.setScalar(0.7 + cycle * 2.1);
+      }
+    };
     /* 相机（办公室/沙滩共用）：点人物只对话；点地面引导选中成员走过去；
        捏合/双击/按钮可放大很多倍到人物近景（脸部清晰），放大后一指拖动平移看细节、
        两指捏合+轻旋；全景时一指旋转；只改期望值，渲染循环阻尼跟随，无跳变 */
@@ -3985,7 +4943,6 @@ export function Office3D({
     let userZoomed = false;
     let lastMode = stateRef.current.viewMode;
     let focusPoint: THREE.Vector3 | null = null;
-    let zoomedIn = false;
     let savedView: { target: THREE.Vector3; radius: number } | null = null;
     const vel = { theta: 0, phi: 0, radius: 0, pan: new THREE.Vector3() };
     const THETA_MIN = -1.2, THETA_MAX = 1.3, PHI_MIN = 0.38, PHI_MAX = 1.46;
@@ -4019,7 +4976,6 @@ export function Office3D({
     };
     const resetView = () => {
       focusPoint = null;
-      zoomedIn = false;
       savedView = null;
       userZoomed = false;
       stopInertia();
@@ -4131,7 +5087,6 @@ export function Office3D({
         } else {
           focusPoint = savedView.target.clone();
         }
-        zoomedIn = false;
         savedView = null;
       } else {
         if (!savedView) savedView = preView ?? { target: desiredTarget.clone(), radius: desiredRadius };
@@ -4140,7 +5095,6 @@ export function Office3D({
         desiredRadius = desiredRadius > pano * 0.55
           ? clamp(pano * 0.34, 4.6, 7.5)
           : 1.95; // 近景：脸部/上半身清晰
-        zoomedIn = true;
         userZoomed = true;
       }
       clampDesired();
@@ -4162,7 +5116,6 @@ export function Office3D({
           focusOn(new THREE.Vector3(
             rig.root.position.x, rig.root.position.y + 1.05, rig.root.position.z));
           desiredRadius = 2.6;
-          zoomedIn = true;
           userZoomed = true;
           clampDesired();
         }
@@ -4177,7 +5130,7 @@ export function Office3D({
       }
       desiredRadius *= action === "in" ? 0.62 : 1.6;
       userZoomed = desiredRadius < panoramaRadius() * 0.98;
-      if (!userZoomed) { focusPoint = null; zoomedIn = false; savedView = null; }
+      if (!userZoomed) { focusPoint = null; savedView = null; }
       clampDesired();
     };
 
@@ -4350,7 +5303,7 @@ export function Office3D({
         rig.squashUntil = elapsed + 0.45;
         const line = rig.category === "summon" && rig.phaseState === "acting"
           ? "董事长，我在您面前，请下指令。"
-          : activeScene.id === "office"
+          : activeScene.id === "office" && chairman.root.position.y > 1
             ? "收到，我这就上楼到董事长面前听令。"
             : "收到，我这就到董事长面前听令。";
         summonMember(memberKey);
@@ -4366,22 +5319,30 @@ export function Office3D({
           ["#a08c5f", "#f0cf82", "#ffffff"], 18, true,
         );
         spawnRipple(chairman.root.position, "#a08c5f");
-        const line = pickLine([
-          "嗯，我在二楼办公室喝茶。说吧，派给谁、干什么？",
-          "点谁谁上楼听令，或者直接在这儿下指令，我安排。",
-          "会议室在隔壁，茶水间在一楼。指令下达，我盯着办。",
-        ]);
-        if (elapsed >= chairman.pointUntil) {
-          if (chairman.bubble) {
-            chairman.root.remove(chairman.bubble);
-            (chairman.bubble.material as THREE.SpriteMaterial).map?.dispose();
-            (chairman.bubble.material as THREE.SpriteMaterial).dispose();
-          }
-          chairman.bubble = speechBubbleSprite(line, "#c9a355");
-          chairman.bubble.position.y = 2.34;
-          chairman.root.add(chairman.bubble);
-          setClip(chairman.rig, "Talk", { loop: true, timeScale: 1 });
-        }
+        chairmanPauseUntil = Math.max(chairmanPauseUntil, elapsed + 2.6);
+        const line = chairmanActivity === "cigar"
+          && (chairmanMode === "seated" || chairmanMode === "pause")
+          ? pickLine([
+            "嗯，抽支雪茄放松下。说吧，派给谁、干什么？",
+            "雪茄配墨镜，思路正通透。下指令吧，我安排。",
+          ])
+          : chairmanMode === "walk" || chairmanMode === "pause"
+            ? pickLine([
+              `嗯，我正${chairmanLabel}。说吧，派给谁、干什么？`,
+              "巡视中也不耽误下令，直接说，我盯着办。",
+              "点谁谁到我面前听令，或者在这儿下指令。",
+            ])
+            : activeScene.id === "office"
+              ? pickLine([
+                "嗯，我在二楼办公室喝茶。说吧，派给谁、干什么？",
+                "点谁谁上楼听令，或者直接在这儿下指令，我安排。",
+                "坐镇二楼，运筹帷幄。指令下达，我盯着办。",
+              ])
+              : pickLine([
+                "嗯，沙滩上喝茶看海。说吧，派给谁、干什么？",
+                "海风舒服，指令照下，我安排。",
+              ]);
+        if (elapsed >= chairman.pointUntil) sayChairman(line, 4.6);
         tapRef.current({ kind: "chairman", key: "chairman", name: "董事长 MuTu", line });
         return;
       }
@@ -4488,6 +5449,8 @@ export function Office3D({
       for (const entry of extras.pointLights) entry.light.visible = isOffice;
       beachGroup.visible = !isOffice && beachState === "ready";
       chairman.root.position.set(def.chairmanPos.x, def.chairmanPos.y, def.chairmanPos.z);
+      chairman.root.rotation.y = isOffice ? chairman.homeHeading : 0.25;
+      resetChairmanForScene(def);
       activeGreets.length = 0;
       guideMarker.visible = false;
       guideKey = null;
@@ -4726,6 +5689,9 @@ export function Office3D({
                 obstacles.push({ x: other.root.position.x, z: other.root.position.z, r: 1.05 });
               }
             }
+            if (Math.abs(chairman.root.position.y - rig.root.position.y) < 0.5) {
+              obstacles.push({ x: chairman.root.position.x, z: chairman.root.position.z, r: 1.0 });
+            }
             if (activeScene.id === "office" && rig.root.position.y < 0.4) {
               obstacles.push({ x: bear.root.position.x, z: bear.root.position.z, r: 1.0 });
               for (const fish of fishCrew) {
@@ -4939,6 +5905,18 @@ export function Office3D({
           }
         }
       }
+      /* 董事长个人空间：走动的成员绕开，绝不从董事长身上穿过去 */
+      for (const rig of rigList) {
+        if (Math.abs(rig.root.position.y - chairman.root.position.y) > 0.5) continue;
+        if (rig.phaseState !== "walking" || t < rig.greetUntil) continue;
+        const dx = rig.root.position.x - chairman.root.position.x;
+        const dz = rig.root.position.z - chairman.root.position.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.001 && dist < 0.66) {
+          rig.root.position.x += (dx / dist) * (0.66 - dist);
+          rig.root.position.z += (dz / dist) * (0.66 - dist);
+        }
+      }
       /* 家具硬碰撞兜底：避人推偏也绝不穿桌椅/白板/绿植/栏杆 */
       for (const rig of rigList) {
         if (rig.phaseState !== "walking" || t < rig.greetUntil) continue;
@@ -4966,7 +5944,11 @@ export function Office3D({
           lastSummonNonce = summon.nonce;
           summonMember(summon.key);
           const rig = rigs.get(summon.key);
-          if (rig) sayBubble(rig, "收到，我这就上楼到董事长面前听令。", 4.2);
+          if (rig) {
+            sayBubble(rig, activeScene.id === "office" && chairman.root.position.y > 1
+              ? "收到，我这就上楼到董事长面前听令。"
+              : "收到，我这就到董事长面前听令。", 4.2);
+          }
         }
         // 对话卡回复 → 头顶气泡
         const bubbleEv = stateRef.current.bubbleEvent;
@@ -4977,14 +5959,8 @@ export function Office3D({
             sayBubble(rig, bubbleEv.text, 5);
           } else if (bubbleEv.key === "chairman") {
             chairman.reactUntil = t + 3;
-            if (chairman.bubble) {
-              chairman.root.remove(chairman.bubble);
-              (chairman.bubble.material as THREE.SpriteMaterial).map?.dispose();
-              (chairman.bubble.material as THREE.SpriteMaterial).dispose();
-            }
-            chairman.bubble = speechBubbleSprite(bubbleEv.text, "#c9a355");
-            chairman.bubble.position.y = 2.34;
-            chairman.root.add(chairman.bubble);
+            chairmanPauseUntil = Math.max(chairmanPauseUntil, t + 2.6);
+            sayChairman(bubbleEv.text, 5);
           } else if (bubbleEv.key === "bear") {
             setPetBubble(bear, bubbleEv.text, 2.85, t + 4.6);
           } else {
@@ -5018,110 +5994,23 @@ export function Office3D({
         }
       }
 
-      /* 董事长：二楼办公室喝茶；派指令时转身指着人说话 */
+      /* 董事长：自主进化状态机（喝茶/雪茄/踱步/下楼视察/回座）；
+         派指令时停下指人发话，巡视中也不耽误下令 */
       {
         const ev = stateRef.current.dispatchEvent;
         if (ev && ev.nonce !== lastDispatchNonce) {
           lastDispatchNonce = ev.nonce;
-          // 指令已下达：楼上等指令的 Muse 下楼干活
           for (const r of rigs.values()) if (r.category === "summon") r.category = "none";
           chairman.pointUntil = t + 4.6;
           chairman.pointKey = ev.via === "manager" ? "muse" : ev.key;
+          chairmanPauseUntil = Math.max(chairmanPauseUntil, t + 3.2);
           const targetName = current.find((m) => m.key === ev.key)?.name ?? "";
           const shortTask = ev.task.length > 15 ? `${ev.task.slice(0, 15)}…` : ev.task;
-          const text = ev.via === "manager"
+          sayChairman(ev.via === "manager"
             ? `Muse，安排一下：${shortTask}`
-            : `${targetName}，${shortTask}`;
-          if (chairman.bubble) {
-            chairman.root.remove(chairman.bubble);
-            (chairman.bubble.material as THREE.SpriteMaterial).map?.dispose();
-            (chairman.bubble.material as THREE.SpriteMaterial).dispose();
-          }
-          chairman.bubble = speechBubbleSprite(text, "#c9a355");
-          chairman.bubble.position.y = 2.34;
-          chairman.root.add(chairman.bubble);
-          setClip(chairman.rig, "Talk", { loop: true, timeScale: 1 });
+            : `${targetName}，${shortTask}`, 4.6);
         }
-        /* 董事长主动互动：偶尔点名表扬干活的人，对方恭敬回应 */
-        if (t >= nextPraiseAt && t >= chairman.pointUntil && !chairman.bubble) {
-          nextPraiseAt = t + 40 + Math.random() * 18;
-          const busy = current.filter((m) => m.status === "working" || m.status === "thinking");
-          const pick = busy[Math.floor(Math.random() * busy.length)]
-            ?? current[Math.floor(Math.random() * current.length)];
-          if (pick) {
-            chairman.pointUntil = t + 3.4;
-            chairman.pointKey = pick.key;
-            chairman.bubble = speechBubbleSprite(`👍 ${pick.name}，干得不错`, "#c9a355");
-            chairman.bubble.position.y = 2.34;
-            chairman.root.add(chairman.bubble);
-            setClip(chairman.rig, "Talk", { loop: true, timeScale: 1 });
-            const rig = rigs.get(pick.key);
-            if (rig && t >= rig.greetUntil) {
-              setBubble(rig, "🫡 谢谢董事长");
-              rig.reactUntil = t + 3;
-            }
-          }
-        }
-        /* 自主进化：董事长定期自己扶正墨镜自检（细节自己修，不等提醒） */
-        if (t >= chairman.nextAdjustAt && t >= chairman.pointUntil && chairman.shades.visible) {
-          chairman.adjustUntil = t + 1.5;
-          chairman.nextAdjustAt = t + 34 + Math.random() * 20;
-          if (!chairman.bubble) {
-            chairman.bubble = speechBubbleSprite("😎 墨镜扶正，自检完成", "#c9a355");
-            chairman.bubble.position.y = 2.34;
-            chairman.root.add(chairman.bubble);
-          }
-        }
-        if (chairman.shades.visible) {
-          const adjusting = t < chairman.adjustUntil;
-          const dip = adjusting
-            ? Math.sin(((chairman.adjustUntil - t) / 1.5) * Math.PI) * 0.03 : 0;
-          chairman.shades.position.y = 0.03 - dip;
-          chairman.shades.rotation.x = dip * 1.6;
-        }
-        const pointing = t < chairman.pointUntil || t < chairman.reactUntil
-          || t < chairman.adjustUntil;
-        if (!pointing && chairman.bubble) {
-          chairman.root.remove(chairman.bubble);
-          (chairman.bubble.material as THREE.SpriteMaterial).map?.dispose();
-          (chairman.bubble.material as THREE.SpriteMaterial).dispose();
-          chairman.bubble = null;
-          setClip(chairman.rig, "Coffee", { loop: true });
-        }
-        let headingTarget = chairman.homeHeading + Math.sin(t * 0.22) * 0.16 * amp;
-        if (t < chairman.pointUntil) {
-          const targetRig = rigs.get(chairman.pointKey);
-          if (targetRig) {
-            headingTarget = Math.atan2(
-              targetRig.root.position.x - chairman.root.position.x,
-              targetRig.root.position.z - chairman.root.position.z,
-            );
-          }
-        }
-        chairman.root.rotation.y = dampAngle(chairman.root.rotation.y, headingTarget, 4.5, dt);
-        // 小新动作：发话右臂前指、扶墨镜右手上抬、平时左手端茶轻晃、点头呼吸
-        const adjustingNow = t < chairman.adjustUntil;
-        const pointingNow = t < chairman.pointUntil || t < chairman.reactUntil;
-        const armRTargetX = adjustingNow ? -2.35 : pointingNow ? -1.55 : -0.08;
-        chairman.shin.armR.rotation.x = damp(chairman.shin.armR.rotation.x, armRTargetX, 7, dt);
-        chairman.shin.armR.rotation.z = damp(
-          chairman.shin.armR.rotation.z, pointingNow ? -0.15 : 0.1, 7, dt);
-        chairman.shin.armL.rotation.x = damp(
-          chairman.shin.armL.rotation.x, -0.35 + Math.sin(t * 0.9) * 0.07 * amp, 5, dt);
-        chairman.shin.head.rotation.x = Math.sin(t * 1.1) * 0.045 * amp
-          + (pointingNow ? Math.sin(t * 6) * 0.03 * amp : 0);
-        chairman.shin.head.rotation.y = Math.sin(t * 0.45) * 0.1 * amp;
-        chairman.shin.group.position.y = Math.sin(t * 1.6) * 0.008 * amp;
-        if (chairman.bubble) chairman.bubble.position.y = 2.34 + Math.sin(t * 2.4) * 0.03 * amp;
-        for (const puff of chairman.steam) {
-          const seed = puff.userData.seed as number;
-          const cycle = (t * 0.35 + seed) % 1;
-          puff.position.y = 0.68 + cycle * 0.4;
-          puff.position.x = -1.02 + seed * 0.14 + Math.sin(t * 1.6 + seed * 9) * 0.03;
-          const mat = puff.material as THREE.MeshBasicMaterial;
-          mat.opacity = 0.42 * (1 - cycle);
-          puff.scale.setScalar(0.7 + cycle * 1.1);
-        }
+        updateChairman(t, dt, amp);
       }
 
       /* 鱼鱼小队：摇摆 + 眨眼 + 点击弹跳 */
@@ -5160,10 +6049,12 @@ export function Office3D({
             let vx = dx / dist;
             let vz = dz / dist;
             let speedScale = 1;
-            for (const rig of rigs.values()) {
-              if (rig.root.position.y > 0.4) continue;
-              const ox = bear.root.position.x - rig.root.position.x;
-              const oz = bear.root.position.z - rig.root.position.z;
+            const bearAvoid = [...rigs.values()].map((r) => r.root.position);
+            if (chairman.root.position.y < 0.5) bearAvoid.push(chairman.root.position);
+            for (const personPos of bearAvoid) {
+              if (personPos.y > 0.4) continue;
+              const ox = bear.root.position.x - personPos.x;
+              const oz = bear.root.position.z - personPos.z;
               const od = Math.hypot(ox, oz);
               if (od > 0.001 && od < 1.15) {
                 const push = ((1.15 - od) / 1.15) * 2.1;
@@ -5230,7 +6121,9 @@ export function Office3D({
           const near = rigList.some((rig) =>
             Math.abs(rig.root.position.y - door.cy) < 0.6
             && Math.hypot(rig.root.position.x - door.cx, rig.root.position.z - door.cz) < 1.2)
-            || (door.cy < 0.6 && Math.hypot(bear.root.position.x - door.cx, bear.root.position.z - door.cz) < 1.2);
+            || (door.cy < 0.6 && Math.hypot(bear.root.position.x - door.cx, bear.root.position.z - door.cz) < 1.2)
+            || (Math.abs(chairman.root.position.y - door.cy) < 0.6
+              && Math.hypot(chairman.root.position.x - door.cx, chairman.root.position.z - door.cz) < 1.2);
           door.open = near;
           door.target = near ? door.openAngle : 0;
         }
@@ -5296,7 +6189,6 @@ export function Office3D({
         lastMode = mode;
         if (mode === "patrol") {
           focusPoint = null;
-          zoomedIn = false;
           savedView = null;
           desiredRadius = 6.4;
         } else {
